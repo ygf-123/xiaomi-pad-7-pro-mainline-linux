@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=屏幕键盘
+GenericName=Touch Keyboard
+Exec=/usr/local/bin/run-kbd
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;Accessibility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=false

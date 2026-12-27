@@ -1,0 +1,31 @@
+#!/bin/bash
+# Taskbar launcher for the on-screen keyboard (muyu-touch-kbd.desktop -> this script).
+# Sends "user-toggle" to touch-kbd.py over its unix socket; starts it if no instance exists.
+# NOTE: reconstructed from the deployed behaviour (socket toggle + dynamic Xwayland DISPLAY).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR=/run/user/1000
+export GDK_BACKEND=x11
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/1000/bus}
+export XMODIFIERS=@im=fcitx
+
+XNUM=$(ls /tmp/.X11-unix/X* 2>/dev/null | sed 's/.*X//' | sort -n | tail -n1)
+export DISPLAY=":${XNUM:-0}"
+
+SOCK=/run/user/1000/touch-kbd.sock
+if [ -S "$SOCK" ]; then
+    python3 - "$SOCK" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(1.5)
+try:
+    s.connect(sys.argv[1])
+    s.sendall(b"user-toggle")
+    print(s.recv(64).decode(errors="ignore").strip())
+except Exception as e:
+    print("toggle failed:", e)
+finally:
+    s.close()
+PY
+else
+    setsid python3 /usr/local/bin/touch-kbd.py </dev/null >/tmp/touch-kbd.log 2>&1 &
+fi

@@ -47,3 +47,7 @@ docs/legacy/
 docs/HANDOFF.md
 docs/device-info/device_props_*.txt
 docs/device-info/*.gz
+
+# Ubuntu 24.04 adaptation deliverables (explicitly tracked despite *.img / *.tar.gz above)
+!ubuntu/images/boot_kbd2.img
+!ubuntu/images/ubuntu-muyu-rootfs.tar.gz

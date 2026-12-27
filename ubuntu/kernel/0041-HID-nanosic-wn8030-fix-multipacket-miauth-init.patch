@@ -1,0 +1,528 @@
+From: ygf-123 <ygf-123@users.noreply.github.com>
+Subject: [PATCH 41/41] HID: nanosic-wn8030: fix multi-subpacket parsing, vendor queue/MiAuth state machine and active init
+
+Fixes the magnetic keyboard / touchpad on Xiaomi Pad 7 Pro staying in the
+0x43 (Pogo abnormal) state and never registering input devices:
+
+- Parse every sub-packet inside the 68-byte I2C aggregate frame (was: only
+  the first sub-packet, and buf[0] == 0x57 was hard-coded; now buf[0]&0x7f).
+- Handle 0x05 keyboard (9B), 0x06 consumer (3B), 0x19 touchpad (21B),
+  0x22/0x23 vendor and variable-length 0x24/0x26 tails.
+- Queue vendor sub-packets to a workqueue instead of blocking in IRQ.
+- Dispatch vendor commands by p[4]: 0xa2 status, 0x31 MiAuth Init reply,
+  0x32 Step3 reply, 0x24 auth request.
+- Add active init sequence on probe/resume: 0x25 power, 0x52 write BT MAC,
+  0xa1 MCU status, 0x01 version query, 0x21/0x23 touchpad/backlight, plus a
+  12 s keepalive.
+- MiAuth AfterU flow: Init 0x31 -> chooseKey -> getChallenge -> Step3 0x32
+  -> wake /dev/nanosic_auth reader for offline token -> Step5 0x33 in a
+  dedicated work with 3 s timeout.
+- Serialise 66-byte command writes through wn8030_write66() + w_mutex.
+- Downgrade vendor/key spam to dev_dbg and drop zero-filled 68B tail frames.
+
+Verified on Xiaomi Pad 7 Pro (muyu) with boot_kbd2.img: status 0x23 /
+b18=0x00, MiAuth Step5 ret=0, Xiaomi Keyboard (15D9:00A3) and Xiaomi
+Touchpad (15D9:00A1) register and deliver events.
+---
+diff --git a/drivers/hid/hid-nanosic-wn8030.c b/drivers/hid/hid-nanosic-wn8030.c
+index 81e0443..25576df 100644
+--- a/drivers/hid/hid-nanosic-wn8030.c
++++ b/drivers/hid/hid-nanosic-wn8030.c
+@@ -18,6 +18,8 @@
+ #include <linux/of.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/random.h>
++#include <linux/spinlock.h>
+ #include <linux/workqueue.h>
+ 
+ #define WN8030_HEADER_ADDR 0x7FC0
+@@ -44,8 +46,17 @@ struct nanosic_wn8030 {
+ 
+ 	struct regmap *regmap;
+ 	struct mutex conn_mutex;
++	struct mutex w_mutex;
+ 	struct delayed_work init_worker;
+ 	struct delayed_work wake_worker;
++	struct delayed_work init_cmd_work;
++	struct work_struct vendor_work;
++	struct work_struct auth_token_work;
++	spinlock_t vq_lock;
++	u8 vq_buf[16][80];
++	u16 vq_len[16];
++	int vq_head, vq_tail;
++	unsigned long last_init_jiffies;
+ 
+ 	bool suspended;
+ 	bool keyboard_attached;
+@@ -362,6 +373,16 @@ static inline u8 nanosic_wn8030_checksum8(const u8 *data, int size)
+ 	return checksum;
+ }
+ 
++static int wn8030_write66(struct nanosic_wn8030 *nanosic, const u8 *buf)
++{
++	int ret;
++
++	mutex_lock(&nanosic->w_mutex);
++	ret = regmap_bulk_write(nanosic->regmap, 0x5c, buf, XM_WN8030_I2C_WRITE);
++	mutex_unlock(&nanosic->w_mutex);
++	return ret;
++}
++
+ static int nanosic_wn8030_set_caps_led(struct nanosic_wn8030 *nanosic, bool enable)
+ {
+ 	u8 buf[XM_WN8030_I2C_WRITE] = { 0x32, 0x00, 0x4E, 0x31,
+@@ -370,7 +391,7 @@ static int nanosic_wn8030_set_caps_led(struct nanosic_wn8030 *nanosic, bool enab
+ 	buf[8] = enable ? 0xFD : 0xFC;
+ 	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_set_touchpad(struct nanosic_wn8030 *nanosic, bool enable)
+@@ -381,7 +402,7 @@ static int nanosic_wn8030_set_touchpad(struct nanosic_wn8030 *nanosic, bool enab
+ 	buf[8] = enable;
+ 	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_set_backlight(struct nanosic_wn8030 *nanosic, u8 brightness)
+@@ -395,7 +416,7 @@ static int nanosic_wn8030_set_backlight(struct nanosic_wn8030 *nanosic, u8 brigh
+ 	buf[8] = brightness;
+ 	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_kbd_backlight_set(struct led_classdev *led_cdev,
+@@ -423,7 +444,7 @@ static int nanosic_wn8030_set_kb_power(struct nanosic_wn8030 *nanosic, bool enab
+ 	buf[8] = enable;
+ 	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_xm_auth_init(struct nanosic_wn8030 *nanosic)
+@@ -435,7 +456,7 @@ static int nanosic_wn8030_xm_auth_init(struct nanosic_wn8030 *nanosic)
+ 
+ 	buf[14] = nanosic_wn8030_checksum8(&buf[2], 13);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_xm_auth_s3t1(struct nanosic_wn8030 *nanosic, u8 *key_meta, u8 *challenge)
+@@ -453,7 +474,7 @@ static int nanosic_wn8030_xm_auth_s3t1(struct nanosic_wn8030 *nanosic, u8 *key_m
+ 	memcpy(&buf[12], challenge, 16);
+ 	buf[28] = nanosic_wn8030_checksum8(&buf[2], 26);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_xm_auth_s5t1(struct nanosic_wn8030 *nanosic, u8 *token)
+@@ -469,7 +490,37 @@ static int nanosic_wn8030_xm_auth_s5t1(struct nanosic_wn8030 *nanosic, u8 *token
+ 	memcpy(&buf[8], token, 16);
+ 	buf[24] = nanosic_wn8030_checksum8(&buf[2], 22);
+ 
+-	return regmap_bulk_write(nanosic->regmap, 0x5c, buf, sizeof(buf));
++	return wn8030_write66(nanosic, buf);
++}
++
++static int nanosic_wn8030_read_mcu_status(struct nanosic_wn8030 *nanosic)
++{
++	u8 buf[XM_WN8030_I2C_WRITE] = { 0x32, 0x00, 0x4E, 0x31,
++					0x80, 0x38, 0xA1, 0x01, 0x01, 0x00 };
++
++	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
++	return wn8030_write66(nanosic, buf);
++}
++
++static int nanosic_wn8030_get_version_cmd(struct nanosic_wn8030 *nanosic, u8 ch)
++{
++	u8 buf[XM_WN8030_I2C_WRITE] = { 0x32, 0x00, 0x4E, 0x30,
++					0x80, ch, 0x01, 0x01, 0x00, 0x00 };
++
++	buf[9] = nanosic_wn8030_checksum8(&buf[2], 7);
++	return wn8030_write66(nanosic, buf);
++}
++
++static int nanosic_wn8030_read_keyboard_status(struct nanosic_wn8030 *nanosic)
++{
++	/* setLocalAddress2KeyboardCommand: cmd 0x52, len 6, BT MAC at I2C[8..13] */
++	static const u8 bt_mac[6] = { 0x68, 0x4D, 0xB6, 0x9C, 0xA9, 0xDE };
++	u8 buf[XM_WN8030_I2C_WRITE] = { 0x32, 0x00, 0x4E, 0x31,
++					0x80, 0x38, 0x52, 0x06 };
++
++	memcpy(&buf[8], bt_mac, 6);
++	buf[14] = nanosic_wn8030_checksum8(&buf[2], 12);
++	return wn8030_write66(nanosic, buf);
+ }
+ 
+ static int nanosic_wn8030_output_report(struct hid_device *hid, u8 *buf, size_t count)
+@@ -555,32 +606,42 @@ static void nanosic_wn8030_add_touchpad_hid(struct nanosic_wn8030 *nanosic)
+ 	nanosic->hid_touchpad = hid;
+ }
+ 
+-static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic, u8 *buf)
++static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic, u8 *p, int len)
+ {
+-	dev_dbg(nanosic->dev,
+-		"vendor pkt type=0x%02x [%02x %02x %02x] b12=0x%02x\n",
+-		buf[3], buf[5], buf[6], buf[7], buf[12]);
++	u8 cmd = len > 4 ? p[4] : 0;
++
++	dev_dbg(nanosic->dev, "vendor type=%02x ch=%02x tgt=%02x len=%d: %*ph\n",
++		p[0], p[1], p[2], len, min_t(int, len, 48), p);
++
++	if (len < 8 || p[3] != 0x80)
++		return;
++
++	/* WN8012(KB) -> HOST, kb detect/attach state info (0xa2) */
++	if (p[2] == 0x38 && cmd == 0xa2) {
++		u8 st = p[9];
++		bool is_conn = (st & 0x3) == 0x3;
++
++		dev_info(nanosic->dev, "kb status st=0x%02x b18=0x%02x keycode_mode=%d\n",
++			 st, len > 18 ? p[18] : 0, st & 0x63);
+ 
+-	/* WN8012(KB) -> HOST, kb detect/attach state info */
+-	if (buf[5] == 0x38 && buf[6] == 0x80 && buf[7] == 0xa2) {
+ 		mutex_lock(&nanosic->conn_mutex);
+-		if ((buf[12] & 0x3) == 0x3) {
++		if (is_conn) {
+ 			if (!nanosic->keyboard_attached) {
+-				/* Caps LED state saved between reconnects by WN8030 */
+ 				nanosic_wn8030_set_caps_led(nanosic, false);
+ 				nanosic_wn8030_set_touchpad(nanosic, true);
+ 				nanosic_wn8030_set_backlight(nanosic, nanosic->kbd_brightness);
+ 				nanosic_wn8030_add_keyboard_hid(nanosic);
+ 				nanosic_wn8030_add_touchpad_hid(nanosic);
+ 				nanosic->keyboard_attached = true;
+-			} else {
+-				/* Re-enable touchpad & backlight if MCU re-announces after resume */
+-				nanosic_wn8030_set_touchpad(nanosic, true);
+-				nanosic_wn8030_set_backlight(nanosic, nanosic->kbd_brightness);
+ 			}
+ 			mod_delayed_work(system_wq, &nanosic->wake_worker,
+ 					 msecs_to_jiffies(12000));
+-		} else if (((buf[12] & 0x3) == 0x0) && nanosic->keyboard_attached) {
++			if (!nanosic->last_init_jiffies ||
++			    time_after(jiffies, nanosic->last_init_jiffies + msecs_to_jiffies(8000))) {
++				nanosic->last_init_jiffies = jiffies;
++				schedule_delayed_work(&nanosic->init_cmd_work, msecs_to_jiffies(200));
++			}
++		} else if ((st & 0x3) == 0x0 && nanosic->keyboard_attached) {
+ 			cancel_delayed_work_sync(&nanosic->wake_worker);
+ 			if (nanosic->hid_keyboard) {
+ 				hid_destroy_device(nanosic->hid_keyboard);
+@@ -594,49 +655,142 @@ static void nanosic_wn8030_handle_vendor(struct nanosic_wn8030 *nanosic, u8 *buf
+ 		}
+ 		mutex_unlock(&nanosic->conn_mutex);
+ 	}
+-	/* WN8012(KB) -> HOST, kb auth */
+-	/* 0x0/0x1 - init auth, 0x64 - repeat request auth */
+-	else if (buf[5] == 0x38 && buf[6] == 0x80 && buf[7] == 0x24) {
+-		if (nanosic->auth_open)
+-			nanosic_wn8030_xm_auth_init(nanosic);
+-	}
+-	/* WN8012(KB) -> HOST, kb auth init */
+-	else if (buf[5] == 0x38 && buf[6] == 0x80 && buf[7] == 0x31) {
+-		/* Use offline auth */
++	/* MiAuth step 1 response (cmd 0x31): keyboard random/UID + key meta */
++	else if (cmd == 0x31 && p[2] == 0x38) {
+ 		u8 key_meta[4] = { 0x00, 0x00, 0x00, 0x02 };
+-		u8 challenge[16] = { 0x80, 0x3d, 0x84, 0x36,
+-				     0x29, 0x82, 0xde, 0x6a,
+-				     0x0e, 0x68, 0x1d, 0x3d,
+-				     0x6b, 0x32, 0xa5, 0xa6 };
++		u8 challenge[16];
++		int ret;
+ 
++		if (len < 24) {
++			dev_warn(nanosic->dev, "short 0x31 response len=%d\n", len);
++			return;
++		}
++		memcpy(nanosic->auth_uid, &p[8], 16);
++		get_random_bytes(challenge, 16);
+ 		reinit_completion(&nanosic->auth_token_ready);
+-		memcpy(nanosic->auth_uid, &buf[11], 16);
+-
+-		nanosic_wn8030_xm_auth_s3t1(nanosic, key_meta, challenge);
++		dev_info(nanosic->dev, "auth init rsp, sending step3 (keymeta=00000002)\n");
++		ret = nanosic_wn8030_xm_auth_s3t1(nanosic, key_meta, challenge);
++		dev_info(nanosic->dev, "xm_auth_s3t1 ret=%d\n", ret);
+ 	}
+-	/* WN8012(KB) -> HOST, kb auth s3t1 */
+-	else if (buf[5] == 0x38 && buf[6] == 0x80 && buf[7] == 0x32) {
+-		memcpy(nanosic->auth_challenge, &buf[25], 16);
++	/* MiAuth step 3 response (cmd 0x32): keyboard token -> offline token get */
++	else if (cmd == 0x32 && p[2] == 0x38) {
++		if (len > 5 && p[5] == 16) {
++			dev_info(nanosic->dev, "auth 120-version hack success\n");
++			return;
++		}
++		if (len < 38) {
++			dev_warn(nanosic->dev, "short 0x32 response len=%d (need 38)\n", len);
++			return;
++		}
++		memcpy(nanosic->auth_challenge, &p[22], 16);
+ 		nanosic->auth_request_pending = true;
+ 		wake_up_interruptible(&nanosic->auth_read_wq);
+-		if (wait_for_completion_interruptible_timeout(&nanosic->auth_token_ready,
+-							      msecs_to_jiffies(5000)) <= 0) {
+-			dev_err(nanosic->dev, "timeout waiting for keyboard auth token\n");
+-		} else {
+-			nanosic_wn8030_xm_auth_s5t1(nanosic, nanosic->auth_token);
++		schedule_work(&nanosic->auth_token_work);
++	}
++	/* keyboard requests MiAuth init (cmd 0x24) */
++	else if (cmd == 0x24) {
++		dev_info(nanosic->dev, "auth request (p[6]=0x%02x), auth_open=%d\n",
++			 len > 6 ? p[6] : 0, nanosic->auth_open);
++		if (nanosic->auth_open)
++			nanosic_wn8030_xm_auth_init(nanosic);
++	}
++}
++
++static void nanosic_wn8030_push_vendor(struct nanosic_wn8030 *nanosic, const u8 *p, int len)
++{
++	unsigned long flags;
++	int next;
++
++	if (len <= 0)
++		return;
++	if (len > 80)
++		len = 80;
++	spin_lock_irqsave(&nanosic->vq_lock, flags);
++	next = (nanosic->vq_tail + 1) % 16;
++	if (next != nanosic->vq_head) {
++		memcpy(nanosic->vq_buf[nanosic->vq_tail], p, len);
++		nanosic->vq_len[nanosic->vq_tail] = len;
++		nanosic->vq_tail = next;
++		schedule_work(&nanosic->vendor_work);
++	}
++	spin_unlock_irqrestore(&nanosic->vq_lock, flags);
++}
++
++static void nanosic_wn8030_vendor_worker(struct work_struct *work)
++{
++	struct nanosic_wn8030 *nanosic =
++		container_of(work, struct nanosic_wn8030, vendor_work);
++	unsigned long flags;
++	u8 buf[80];
++	int len;
++
++	for (;;) {
++		spin_lock_irqsave(&nanosic->vq_lock, flags);
++		if (nanosic->vq_head == nanosic->vq_tail) {
++			spin_unlock_irqrestore(&nanosic->vq_lock, flags);
++			break;
+ 		}
++		len = nanosic->vq_len[nanosic->vq_head];
++		memcpy(buf, nanosic->vq_buf[nanosic->vq_head], len);
++		nanosic->vq_head = (nanosic->vq_head + 1) % 16;
++		spin_unlock_irqrestore(&nanosic->vq_lock, flags);
++
++		nanosic_wn8030_handle_vendor(nanosic, buf, len);
+ 	}
+ }
+ 
+-static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
++static void nanosic_wn8030_auth_token_worker(struct work_struct *work)
+ {
++	struct nanosic_wn8030 *nanosic =
++		container_of(work, struct nanosic_wn8030, auth_token_work);
+ 	int ret;
++
++	ret = wait_for_completion_interruptible_timeout(&nanosic->auth_token_ready,
++							      msecs_to_jiffies(3000));
++	if (ret <= 0) {
++		dev_err(nanosic->dev, "timeout waiting for keyboard auth token (ret=%d)\n", ret);
++		return;
++	}
++	ret = nanosic_wn8030_xm_auth_s5t1(nanosic, nanosic->auth_token);
++	dev_info(nanosic->dev, "sent auth step5 token, ret=%d\n", ret);
++}
++
++static void nanosic_wn8030_init_cmd_worker(struct work_struct *data)
++{
++	struct nanosic_wn8030 *nanosic =
++		container_of(data, struct nanosic_wn8030, init_cmd_work.work);
++
++	if (nanosic->suspended)
++		return;
++
++	dev_info(nanosic->dev, "sending stock keyboard init sequence\n");
++	nanosic_wn8030_set_kb_power(nanosic, true);
++	msleep(60);
++	nanosic_wn8030_read_keyboard_status(nanosic);
++	msleep(60);
++	nanosic_wn8030_read_mcu_status(nanosic);
++	msleep(60);
++	nanosic_wn8030_get_version_cmd(nanosic, 0x18);
++	msleep(60);
++	nanosic_wn8030_get_version_cmd(nanosic, 0x38);
++	msleep(60);
++	nanosic_wn8030_set_touchpad(nanosic, true);
++	msleep(60);
++	nanosic_wn8030_set_backlight(nanosic, nanosic->kbd_brightness);
++	msleep(60);
++	if (nanosic->auth_open) {
++		int ret = nanosic_wn8030_xm_auth_init(nanosic);
++		dev_info(nanosic->dev, "proactive xm_auth_init ret=%d\n", ret);
++	}
++}
++
++static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
++{
++	int ret, rem;
++	u8 *p;
+ 	struct nanosic_wn8030 *nanosic = data;
+ 	u8 buf[XM_WN8030_I2C_READ];
+ 
+-	/* After sleep pin deactivated, fw will trigger irq to notify about
+-	 * successful resume, second irq will tell about kb connection state
+-	 */
+ 	if (nanosic->suspended) {
+ 		nanosic->suspended = false;
+ 		return IRQ_HANDLED;
+@@ -648,34 +802,72 @@ static irqreturn_t nanosic_wn8030_handler(int irq, void *data)
+ 		return IRQ_HANDLED;
+ 	}
+ 
+-	/* Bad data */
+-	if (buf[0] != 0x57 || buf[2] == 0x0)
++	if ((buf[0] & 0x7f) != 0x57 || buf[2] == 0x0)
+ 		return IRQ_HANDLED;
+ 
+-	switch (buf[3]) {
+-	case 0x5:
+-		if (nanosic->hid_keyboard)
+-			hid_input_report(nanosic->hid_keyboard, HID_INPUT_REPORT,
+-					 &buf[3], 9, 0);
+-		break;
+-	case 0x6:
+-		if (nanosic->hid_keyboard)
+-			hid_input_report(nanosic->hid_keyboard, HID_INPUT_REPORT,
+-					 &buf[3], 3, 0);
+-		break;
+-	case 0x19:
+-		if (nanosic->hid_touchpad)
+-			hid_input_report(nanosic->hid_touchpad, HID_INPUT_REPORT,
+-					 &buf[3], 21, 0);
+-		break;
+-	case 0x22:
+-	case 0x23:
+-	case 0x24:
+-		nanosic_wn8030_handle_vendor(nanosic, buf);
+-		break;
+-	}
++	p = &buf[3];
++	rem = 65;
++	while (rem > 0) {
++		u8 t = p[0];
++		int step = 0;
++
++		switch (t) {
++		case 0x02:
++			step = 8;
++			break;
++		case 0x05:
++			step = 9;
++			if (step <= rem) {
++				if (nanosic->hid_keyboard)
++					hid_input_report(nanosic->hid_keyboard, HID_INPUT_REPORT,
++							 p, 9, 0);
++				if (p[1] || p[3] || p[4] || p[5] || p[6] || p[7] || p[8])
++					dev_dbg(nanosic->dev, "kb key: %*ph\n", 9, p);
++			}
++			break;
++		case 0x06:
++			step = 5;
++			if (step <= rem && nanosic->hid_keyboard)
++				hid_input_report(nanosic->hid_keyboard, HID_INPUT_REPORT,
++						 p, 3, 0);
++			break;
++		case 0x19:
++			step = 21;
++			if (step <= rem && nanosic->hid_touchpad)
++				hid_input_report(nanosic->hid_touchpad, HID_INPUT_REPORT,
++						 p, 21, 0);
++			break;
++		case 0x22:
++			step = 16;
++			if (step <= rem)
++				nanosic_wn8030_push_vendor(nanosic, p, 16);
++			break;
++		case 0x23:
++			step = 32;
++			if (step <= rem)
++				nanosic_wn8030_push_vendor(nanosic, p, 32);
++			break;
++		case 0x24:
++		case 0x26:
++			nanosic_wn8030_push_vendor(nanosic, p, rem);
++			rem = 0;
++			continue;
++		default:
++			if (t != 0)
++				dev_info_ratelimited(nanosic->dev, "unknown subpkt t=%02x rem=%d: %*ph\n",
++						     t, rem, min_t(int, rem, 32), p);
++			rem = 0;
++			continue;
++		}
+ 
+-	//print_hex_dump(KERN_INFO, "", DUMP_PREFIX_OFFSET, 16, 1, buf, sizeof(buf), false);
++		if (step <= 0 || step > rem) {
++			dev_info(nanosic->dev, "truncated subpkt t=%02x step=%d rem=%d\n",
++				 t, step, rem);
++			break;
++		}
++		p += step;
++		rem -= step;
++	}
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -1047,6 +1239,7 @@ static void nanosic_wn8030_init_worker(struct work_struct *data)
+ 		dev_info(nanosic->dev, "WN8030 set_kb_power(true) ret=%d, status_gpio=%d\n",
+ 			 ret, gpiod_get_value_cansleep(nanosic->status_gpio));
+ 	}
++	schedule_delayed_work(&nanosic->init_cmd_work, msecs_to_jiffies(2500));
+ }
+ 
+ static int nanosic_wn8030_probe(struct i2c_client *client)
+@@ -1090,12 +1283,17 @@ static int nanosic_wn8030_probe(struct i2c_client *client)
+ 				     "failed to init regmap\n");
+ 
+ 	mutex_init(&nanosic->conn_mutex);
++	mutex_init(&nanosic->w_mutex);
++	spin_lock_init(&nanosic->vq_lock);
+ 
+ 	dev_set_drvdata(nanosic->dev, nanosic);
+ 	i2c_set_clientdata(client, nanosic);
+ 
+ 	INIT_DELAYED_WORK(&nanosic->init_worker, nanosic_wn8030_init_worker);
+ 	INIT_DELAYED_WORK(&nanosic->wake_worker, nanosic_wn8030_wake_worker);
++	INIT_DELAYED_WORK(&nanosic->init_cmd_work, nanosic_wn8030_init_cmd_worker);
++	INIT_WORK(&nanosic->vendor_work, nanosic_wn8030_vendor_worker);
++	INIT_WORK(&nanosic->auth_token_work, nanosic_wn8030_auth_token_worker);
+ 
+ 	init_waitqueue_head(&nanosic->auth_read_wq);
+ 	init_completion(&nanosic->auth_token_ready);
+@@ -1129,6 +1327,9 @@ static void nanosic_wn8030_remove(struct i2c_client *client)
+ 	struct nanosic_wn8030 *nanosic = i2c_get_clientdata(client);
+ 
+ 	cancel_delayed_work_sync(&nanosic->init_worker);
++	cancel_delayed_work_sync(&nanosic->init_cmd_work);
++	cancel_work_sync(&nanosic->vendor_work);
++	cancel_work_sync(&nanosic->auth_token_work);
+ 	if (nanosic->irq_requested)
+ 		disable_irq(nanosic->client->irq);
+ 	cancel_delayed_work_sync(&nanosic->wake_worker);

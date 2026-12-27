@@ -1,0 +1,3 @@
+# /etc/pam.d/common-auth: the pam_unix.so line MUST NOT contain "nullok"
+# (Ubuntu default ships nullok; remove it so empty passwords are rejected)
+# Example line:/n# auth	sufficient	pam_unix.so try_first_pass

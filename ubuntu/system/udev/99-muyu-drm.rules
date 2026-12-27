@@ -1,0 +1,2 @@
+KERNEL=="card0", MODE="0660", GROUP="video"
+KERNEL=="renderD128", MODE="0660", GROUP="video"

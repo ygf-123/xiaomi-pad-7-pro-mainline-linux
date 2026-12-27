@@ -1,0 +1,5 @@
+# /etc/pam.d/kde (mirrors common-auth/common-account/common-password/common-session)
+@include common-auth
+@include common-account
+@include common-password
+@include common-session

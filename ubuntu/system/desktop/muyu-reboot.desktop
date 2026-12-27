@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=重启
+Exec=/usr/local/sbin/muyu-power-action.sh reboot
+Icon=system-reboot
+Terminal=false
+Categories=System;
