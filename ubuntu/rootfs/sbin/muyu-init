@@ -1,0 +1,54 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+export TERM=xterm-256color
+hostname muyu-linux 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mkdir -p /run /run/sshd /dev/pts /tmp /var/lib/misc /run/user/1000
+chown ygf:ygf /run/user/1000 2>/dev/null || true
+chmod 700 /run/user/1000 2>/dev/null || true
+rm -f /tmp/.X11-unix/X* /tmp/.X*-lock /run/user/1000/wayland-0* /run/user/1000/bus 2>/dev/null || true
+chmod 666 /dev/uinput 2>/dev/null || true
+chgrp video /dev/dri/card0 /dev/dri/renderD128 2>/dev/null || true
+chmod 660 /dev/dri/card0 /dev/dri/renderD128 2>/dev/null || true
+for ev in /dev/input/event*; do chgrp input "$ev" 2>/dev/null || true; chmod 660 "$ev" 2>/dev/null || true; done
+chown ygf:ygf /tmp/touch-kbd-buttons.json 2>/dev/null || true
+# Runtime logs and lock files writable by the desktop user (ygf).
+for f in /tmp/switch-desktop.log /tmp/start-plasma.log /tmp/plasma.log /tmp/plasmashell.log          /tmp/kded5.log /tmp/fcitx5.log /tmp/panel-init.log /tmp/plasma-postsetup.log          /tmp/powerdevil.log /tmp/kbd-auto.log /tmp/muyu-kbd-auto.log /tmp/touch-kbd.log          /tmp/maliit.log /tmp/bridge-stderr.log /tmp/muyu-lock-on-boot.log /run/desktop-switch.lock /run/current-desktop; do
+    touch "$f" 2>/dev/null || true
+    chown ygf:ygf "$f" 2>/dev/null || true
+done
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mkdir -p /dev/shm
+mount -t tmpfs -o size=512M,mode=1777 tmpfs /dev/shm 2>/dev/null || true
+ip link set lo up 2>/dev/null || true
+if [ -d /sys/class/net/usb0 ]; then
+    ip link set usb0 up 2>/dev/null || true
+    ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+fi
+pkill sshd 2>/dev/null || true
+/usr/sbin/sshd
+# Root-owned logind compatibility bridge (KWin logind session / DRM master).
+chown root:root /tmp/muyu-logind-bridge.log 2>/dev/null || true
+for i in $(seq 1 40); do [ -S /run/dbus/system_bus_socket ] && break; sleep 0.25; done
+if ! ps -eo args | grep -v grep | grep -q "^python3 /usr/local/sbin/muyu-logind-bridge.py$"; then
+    setsid python3 /usr/local/sbin/muyu-logind-bridge.py </dev/null >/tmp/bridge-stderr.log 2>&1 &
+fi
+echo "muyu-init daemons start at $(date)" >> /tmp/muyu-init.log
+
+# Hardware daemons start before desktop so a slow desktop launcher never delays them.
+pkill -f pwrkey-daemon.py 2>/dev/null || true
+setsid python3 /usr/local/bin/pwrkey-daemon.py </dev/null >/dev/null 2>&1 &
+/usr/local/bin/muyu-net
+(setsid /usr/local/sbin/setup-audio </dev/null >>/tmp/setup-audio.log 2>&1 &)
+(setsid /usr/local/sbin/muyu-audio-server </dev/null >>/tmp/muyu-audio-server.log 2>&1 &)
+pgrep -f muyu-pen-charger-lite.py >/dev/null 2>&1 || \
+    (setsid python3 /usr/local/bin/muyu-pen-charger-lite.py </dev/null >/tmp/muyu-pen-charger.log 2>&1 &)
+(setsid /usr/local/sbin/muyu-bt-start </dev/null >/tmp/muyu-bt-start.log 2>&1 &)
+pgrep -f "^python3 /usr/local/sbin/muyu-bt-resume.py$" >/dev/null 2>&1 || \
+    (setsid python3 /usr/local/sbin/muyu-bt-resume.py </dev/null >/dev/null 2>&1 &)
+
+pgrep -f "^/bin/bash /usr/local/sbin/muyu-kbd-auth" >/dev/null 2>&1 || (setsid /usr/local/sbin/muyu-kbd-auth </dev/null >/dev/null 2>&1 &)
+modprobe muyu-ir-spi 2>/dev/null || insmod /lib/modules/7.4.0-muyu-slim/kernel/drivers/media/rc/muyu-ir-spi.ko 2>/dev/null || true
+/usr/local/bin/start-desktop

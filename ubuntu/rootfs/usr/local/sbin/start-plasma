@@ -1,0 +1,241 @@
+#!/bin/bash
+# Start KDE Plasma Wayland directly on DRM without systemd (Ubuntu 24.04 / Plasma 5.27).
+# Designed to be invoked by switch-desktop kde (after weston/phosh stopped).
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/x86_64-linux-gnu/libexec
+export HOME=/home/ygf
+export USER=ygf
+export LOGNAME=ygf
+export SHELL=/bin/bash
+# muyu zh_CN locale
+export LANG=zh_CN.UTF-8
+export LC_CTYPE=zh_CN.UTF-8
+export LANGUAGE=zh_CN:zh
+export XDG_RUNTIME_DIR=/run/user/1000
+export XDG_CONFIG_HOME=/home/ygf/.config
+export XDG_DATA_HOME=/home/ygf/.local/share
+export XDG_DATA_DIRS=/usr/local/share:/usr/share
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_CLASS=user
+export XDG_SESSION_DESKTOP=KDE
+export XDG_CURRENT_DESKTOP=KDE
+export DESKTOP_SESSION=plasmawayland
+export XDG_MENU_PREFIX=plasma-
+export QT_QPA_PLATFORM=wayland
+export QT_QPA_PLATFORMTHEME=kde
+export QT_ENABLE_HIGHDPI_SCALING=1
+export GDK_BACKEND=wayland
+export MOZ_ENABLE_WAYLAND=1
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export SDL_IM_MODULE=fcitx
+export LIBSEAT_BACKEND=seatd
+export XDG_SESSION_ID=c1
+export XDG_SEAT=seat0
+export XDG_VTNR=1
+export LIBSEAT_BACKEND=seatd
+export SEATD_SOCK=/run/seatd.sock
+# Prefer llvmpipe fallback only if needed; Mesa freedreno is native default.
+export KWIN_DRM_USE_MODIFIERS=0
+export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
+
+mkdir -p /run/user/1000 /run/dbus
+chmod 700 /run/user/1000
+chmod 1777 /tmp
+mkdir -p /tmp/.X11-unix /tmp/.ICE-unix /tmp/.XIM-unix
+chown root:root /tmp/.X11-unix /tmp/.ICE-unix /tmp/.XIM-unix 2>/dev/null || true
+chmod 1777 /tmp/.X11-unix /tmp/.ICE-unix /tmp/.XIM-unix
+
+# Ensure system and session buses exist.
+pgrep -x dbus-daemon >/dev/null 2>&1 || dbus-daemon --system --fork >/dev/null 2>&1 || true
+
+# Ensure logind compatibility bridge is running on system bus for KWin LogindSession.
+if ! ps -eo args | grep -v grep | grep -q "^python3 /usr/local/sbin/muyu-logind-bridge.py$"; then
+    setsid python3 /usr/local/sbin/muyu-logind-bridge.py </dev/null >/tmp/bridge-stderr.log 2>&1 &
+    sleep 2
+fi
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+# Session bus is started once by switch-desktop; wait for it to answer.
+for i in $(seq 1 20); do
+    gdbus call --address="$DBUS_SESSION_BUS_ADDRESS" --dest=org.freedesktop.DBus \
+        --object-path=/org/freedesktop/Dbus --method=org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break
+    sleep 0.25
+done
+
+# Ensure udevd is up for libinput/libudev device discovery.
+pgrep -x systemd-udevd >/dev/null 2>&1 || /usr/lib/systemd/systemd-udevd --daemon >/dev/null 2>&1 || true
+
+# Disable auto screen lock / auto suspend; keep pwrkey-daemon for backlight.
+mkdir -p /home/ygf/.config /home/ygf/.local/share/kscreen
+cat > /home/ygf/.config/kscreenlockerrc <<'EOF'
+[Daemon]
+Autolock=false
+LockOnResume=false
+Timeout=0
+EOF
+
+cat > /home/ygf/.config/powermanagementprofilesrc <<'EOF'
+[AC][DPMSControl]
+idleTime=60
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+[Battery][DPMSControl]
+idleTime=60
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=0
+[LowBattery][DPMSControl]
+idleTime=60
+[LowBattery][SuspendAndShutdown]
+AutoSuspendAction=0
+EOF
+
+cat > /home/ygf/.config/powerdevilrc <<'EOF'
+[General]
+pickupWakeUp=false
+EOF
+
+# Seed Windows-like bottom taskbar panel (only if none exists or FORCE_PANEL=1).
+if [ "${FORCE_PANEL:-0}" = "1" ] && [ -s /home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc ]; then
+    cp /home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc /home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc.bak 2>/dev/null || true
+fi
+if [ "${FORCE_PANEL:-0}" = "1" ] || [ ! -s /home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc ]; then
+cat > /home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc <<'EOF'
+[Containments][1]
+activityId=
+formfactor=0
+immutability=1
+lastScreen=0
+location=0
+plugin=org.kde.plasma.desktop
+wallpaperplugin=org.kde.image
+
+[Containments][1][Wallpaper][org.kde.image][General]
+Image=
+
+[Containments][2]
+activityId=
+formfactor=2
+immutability=1
+lastScreen=0
+location=4
+plugin=org.kde.panel
+wallpaperplugin=org.kde.image
+
+[Containments][2][General]
+AppletOrder=3;4;5
+panelLengthMode=1
+panelVisibility=0
+lengthMode=1
+thickness=42
+
+[Containments][2][Applets][3]
+immutability=1
+plugin=org.kde.plasma.kickoff
+
+[Containments][2][Applets][3][Configuration]
+PreloadWeight=0
+
+[Containments][2][Applets][3][Configuration][General]
+icon=start-here-kde
+
+[Containments][2][Applets][4]
+immutability=1
+plugin=org.kde.plasma.icontasks
+
+[Containments][2][Applets][4][Configuration][General]
+launchers=applications:org.kde.dolphin.desktop,applications:org.kde.konsole.desktop,applications:org.kde.kate.desktop,applications:muyu-touch-kbd.desktop
+
+[Containments][2][Applets][5]
+immutability=1
+plugin=org.kde.plasma.systemtray
+
+[Containments][2][Applets][5][Configuration]
+PreloadWeight=0
+[General]
+extraItems=org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications
+knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications,org.kde.plasma.keyboardindicator
+
+[Layout][2][Group]
+thickness=42
+EOF
+fi
+
+# Clean stale wayland and X11 sockets before KWin binds wayland-0 / :0.
+rm -f /run/user/1000/wayland-0 /run/user/1000/wayland-0.lock /tmp/.X11-unix/X* 2>/dev/null || true
+
+unset WAYLAND_DISPLAY DISPLAY
+LOG=/tmp/plasma.log
+: > "$LOG"
+cd /home/ygf
+
+# Launch KWin Wayland directly on physical DRM (must not inherit WAYLAND_DISPLAY/DISPLAY).
+setsid env -u WAYLAND_DISPLAY -u DISPLAY /usr/bin/kwin_wayland --drm --socket wayland-0 --xwayland >>"$LOG" 2>&1 &
+KWIN_PID=$!
+
+# Wait for wayland socket and any Xwayland X socket to come up.
+for i in $(seq 1 60); do
+    if [ -S /run/user/1000/wayland-0 ] && ls /tmp/.X11-unix/X* >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.25
+done
+sleep 2
+
+# Xwayland picks the first free display number (may be :0, :1, :2 ...).
+XNUM=$(ls /tmp/.X11-unix/X* 2>/dev/null | sed 's/.*X//' | sort -n | tail -n1)
+export WAYLAND_DISPLAY=wayland-0
+export DISPLAY=":${XNUM:-0}"
+echo "Xwayland display=$DISPLAY" >>/tmp/start-plasma.log
+
+# Export environment to D-Bus activation so kded5/plasmashell/plugins inherit it.
+dbus-update-activation-environment --all >/dev/null 2>&1 || true
+
+# Start Fcitx5 Chinese input method (Pinyin) before Plasma apps.
+if ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    setsid /usr/bin/fcitx5 -d --replace >>/tmp/fcitx5.log 2>&1 || true
+fi
+
+# Start kded5 and plasmashell directly (no ksmserver/session restore complexity).
+if ! pgrep -x kded5 >/dev/null 2>&1; then
+    setsid /usr/bin/kded5 >>/tmp/kded5.log 2>&1 &
+fi
+sleep 1
+if ! pgrep -x plasmashell >/dev/null 2>&1; then
+    setsid /usr/bin/plasmashell >>/tmp/plasmashell.log 2>&1 &
+fi
+# Global shortcut daemon for Alt+Tab / shortcuts etc.
+if ! pgrep -x kglobalaccel5 >/dev/null 2>&1; then
+    (setsid /usr/bin/kglobalaccel5 >/dev/null 2>&1 &)
+fi
+
+# Auto-show touch keyboard when text fields gain focus.
+if [ -x /usr/local/sbin/muyu-kbd-auto.py ] || [ -f /usr/local/sbin/muyu-kbd-auto.py ]; then
+    if ! pgrep -f "/usr/local/sbin/muyu-kbd-auto.py" >/dev/null 2>&1; then
+        setsid /usr/bin/python3 /usr/local/sbin/muyu-kbd-auto.py >>/tmp/kbd-auto.log 2>&1 &
+    fi
+fi
+
+# Require password unlock at every boot (screen locker only; no autolock/suspend).
+if ! pgrep -f "/usr/local/sbin/muyu-lock-on-boot.py" >/dev/null 2>&1; then
+    setsid /usr/bin/python3 /usr/local/sbin/muyu-lock-on-boot.py >>/tmp/muyu-lock-on-boot.log 2>&1 &
+fi
+
+# Apply panel logical height via Plasma D-Bus scripting (appletsrc alone is ignored on reload).
+(
+    for i in $(seq 1 40); do
+        if /usr/bin/python3 - <<'PYEOF' >>/tmp/panel-init.log 2>&1
+import dbus
+bus = dbus.SessionBus()
+ps = bus.get_object('org.kde.plasmashell', '/PlasmaShell')
+iface = dbus.Interface(ps, 'org.kde.PlasmaShell')
+iface.evaluateScript('var panelsList = panels(); for (var i = 0; i < panelsList.length; i++) { panelsList[i].height = 42; }')
+PYEOF
+        then
+            break
+        fi
+        sleep 1
+    done
+) &
+
+# Keep start-plasma process alive alongside kwin (so session lifetime is tracked).
+wait "$KWIN_PID" 2>/dev/null || true

@@ -1,7 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=关机
+GenericName=Shutdown
 Exec=/usr/local/sbin/muyu-power-action.sh poweroff
 Icon=system-shutdown
 Terminal=false
 Categories=System;
+StartupNotify=false
+NoDisplay=false

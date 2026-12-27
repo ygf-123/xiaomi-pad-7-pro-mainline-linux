@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Lock the KDE Plasma session once at boot, after the screen locker is ready.
-
-Runs as ygf inside the migrated desktop session (uid 1000, /run/user/1000).
-Set /etc/muyu/no-boot-lock to disable (debug only).
-"""
+"""Lock the KDE Plasma session once at boot, after the screen locker is ready."""
 import os
 import subprocess
 import time
 
 os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/run/user/1000/bus'
+if os.path.exists('/etc/muyu/no-boot-lock'):
+    log('boot lock disabled by /etc/muyu/no-boot-lock')
+    raise SystemExit(0)
 LOG = '/tmp/muyu-lock-on-boot.log'
-DISABLE_FLAG = '/etc/muyu/no-boot-lock'
 
 
 def log(msg):
@@ -28,9 +26,6 @@ def q(method):
 
 
 def main():
-    if os.path.exists(DISABLE_FLAG):
-        log('boot lock disabled by %s' % DISABLE_FLAG)
-        return 0
     log('boot lock watcher started')
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""
+Xiaomi Pad 7 Pro (muyu) IR blaster user-space transmitter.
+
+Reproduces the exact pulse-to-SPI encoding from the stock consumerir.qcom.so HAL:
+samples the mark/space waveform at 1.92 MHz, synthesizes a ~carrier-frequency
+burst envelope inside even (mark) segments, packs bits MSB-first into 32-bit
+little-endian words, zero-pads to a 1024-byte boundary and streams over
+/dev/ir_spi (ioctl 0x40046911 length + write()).
+
+Usage:
+  muyu-ir.py nec <addr_hex> <cmd_hex> [--freq 38000] [--repeat N]
+  muyu-ir.py raw <freq> <us1,us2,us3,...>
+"""
+import argparse
+import fcntl
+import os
+import struct
+import sys
+import time
+
+IR_IOC_SET_LEN = 0x40046911
+IR_CLOCK_HZ = 1920000
+
+
+def encode_pattern(freq, pattern_us):
+    """Return raw SPI byte payload matching stock HAL output."""
+    if not pattern_us or len(pattern_us) < 1:
+        raise ValueError('pattern must contain at least one duration')
+    if freq < 10000 or freq > 100000:
+        raise ValueError('carrier frequency out of range: %d Hz' % freq)
+
+    cum = []
+    acc = -5  # HAL initializes w3 = -5 before accumulating
+    for d in pattern_us:
+        d = int(d)
+        if d < 6:
+            d = 6
+        acc += d
+        cum.append(acc)
+    total_time = acc
+    if total_time <= 0 or total_time >= 0x111112:
+        raise ValueError('total time out of range: %d us' % total_time)
+
+    # bit-exact 64-bit fixed point math from HAL
+    w28 = (total_time * 1920) & 0xFFFFFFFF
+    x22 = w28 * 0x10624DD3
+    total_bits = x22 >> 38  # total 1.92 MHz sample count
+
+    x8 = x22 >> 41
+    if x24_nonbyte(total_bits):
+        x8 += 1
+    byte_len = (x8 + 0x3FF) & 0x3FFC00
+    if byte_len < 1024:
+        byte_len = 1024
+
+    # samples per carrier period and burst high count
+    w10 = (IR_CLOCK_HZ + (freq >> 1)) // freq
+    w0 = ((10 * w10) * 0x51EB851F) >> 35
+    if w0 < 1:
+        w0 = 1
+    if w0 >= w10:
+        w0 = w10 - 1
+
+    nwords = max(byte_len // 4, total_bits // 32 + 2)
+    words = [0] * nwords
+
+    seg = 0
+    w12 = 0
+    num_seg = len(cum)
+    for x9 in range(max(total_bits, 1)):
+        t_us = ((x9 * 1000) & 0xFFFFFFFF) * 0x88888889
+        t_us >>= 42
+        while seg < num_seg and t_us > cum[seg]:
+            seg += 1
+
+        bit = 0
+        if seg < num_seg:
+            if seg & 1:
+                w12 = 0
+                bit = 0
+            else:
+                if w12 < w0:
+                    w12 += 1
+                    bit = 1
+                else:
+                    nxt = w12 + 1
+                    w12 = 0 if nxt == w10 else nxt
+                    bit = 0
+
+        if bit:
+            words[x9 // 32] |= (1 << (31 - (x9 % 32)))
+
+    payload = struct.pack('<%dI' % nwords, *words)
+    return payload[:byte_len]
+
+
+def x24_nonbyte(total_bits):
+    return (total_bits & 7) != 0
+
+
+def nec_pattern(addr, cmd, extended=False):
+    """Standard NEC frame durations in microseconds (mark/space pairs)."""
+    def bit_bytes(val, count):
+        out = []
+        for i in range(count):
+            b = (val >> i) & 1
+            out.append(560)
+            out.append(560 if b else 1690)
+        return out
+
+    pat = [9000, 4500]
+    if extended:
+        pat += bit_bytes(addr & 0xFFFF, 16)
+    else:
+        pat += bit_bytes(addr & 0xFF, 8)
+        pat += bit_bytes((~addr) & 0xFF, 8)
+    pat += bit_bytes(cmd & 0xFF, 8)
+    pat += bit_bytes((~cmd) & 0xFF, 8)
+    pat.append(560)  # stop bit mark
+    return pat
+
+
+def send_payload(device, payload):
+    fd = os.open(device, os.O_RDWR)
+    try:
+        buf = bytearray(struct.pack('I', len(payload)))
+        fcntl.ioctl(fd, IR_IOC_SET_LEN, buf, True)
+        sent = 0
+        mv = memoryview(payload)
+        # single full write is what driver expects when expected_len is set
+        n = os.write(fd, payload)
+        sent = n
+        if sent != len(payload):
+            raise IOError('short write: %d of %d bytes' % (sent, len(payload)))
+    finally:
+        os.close(fd)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='muyu IR blaster')
+    ap.add_argument('--device', default='/dev/ir_spi')
+    sub = ap.add_subparsers(dest='cmd_mode', required=True)
+
+    p_nec = sub.add_parser('nec')
+    p_nec.add_argument('addr', type=lambda x: int(x, 16))
+    p_nec.add_argument('cmd', type=lambda x: int(x, 16))
+    p_nec.add_argument('--freq', type=int, default=38000)
+    p_nec.add_argument('--repeat', type=int, default=1)
+    p_nec.add_argument('--extended', action='store_true')
+
+    p_raw = sub.add_parser('raw')
+    p_raw.add_argument('freq', type=int)
+    p_raw.add_argument('pattern', help='comma separated microsecond durations')
+    p_raw.add_argument('--repeat', type=int, default=1)
+
+    args = ap.parse_args()
+    if args.cmd_mode == 'nec':
+        pat = nec_pattern(args.addr, args.cmd, args.extended)
+        freq = args.freq
+    else:
+        pat = [int(x) for x in args.pattern.split(',') if x.strip()]
+        freq = args.freq
+
+    payload = encode_pattern(freq, pat)
+    for i in range(args.repeat):
+        send_payload(args.device, payload)
+        if i + 1 < args.repeat:
+            time.sleep(0.12)
+    print('Sent %d bytes (pattern=%d durations, freq=%d Hz) via %s' %
+          (len(payload), len(pat), freq, args.device))
+
+
+if __name__ == '__main__':
+    main()

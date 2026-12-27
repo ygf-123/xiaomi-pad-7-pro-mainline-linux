@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+import fcntl
+import glob
+import os
+import signal
+import subprocess
+import sys
+import time
+
+TARGETS = {"weston", "phosh", "kde"}
+BIN_NAMES = {
+    "weston", "phoc", "phosh", "weston-keyboard", "weston-desktop-shell",
+    "weston-desktop-", "phosh-osk-stub", "maliit-keyboard", "Xwayland",
+    "phosh-session", "phosh-inner",
+    "kwin_wayland", "kwin_wayland_wrapper", "startplasma-wayland", "startplasma",
+    "plasma_waitforname", "plasmashell", "plasma_session", "ksmserver", "kded5",
+    "klauncher", "kglobalaccel5", "kactivitymanagerd",
+}
+
+
+def log(msg):
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    with open("/tmp/switch-desktop.log", "a") as f:
+        f.write(line + "\n")
+
+
+def our_ancestors():
+    out = {os.getpid(), os.getppid()}
+    p = os.getppid()
+    while p > 1:
+        try:
+            parts = open(f"/proc/{p}/stat").read().split()
+            p = int(parts[3])
+            out.add(p)
+        except Exception:
+            break
+    return out
+
+
+def matches_proc(pid):
+    try:
+        raw = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+        args = [x.decode(errors="ignore") for x in raw if x]
+        if not args:
+            return False
+        a0 = os.path.basename(args[0])
+        if a0 in BIN_NAMES:
+            return True
+        if a0.startswith("python") and any(
+            os.path.basename(t) in ("touch-kbd.py",) for t in args[1:] if t.startswith("/")
+        ):
+            return True
+        if any(t == "/usr/local/bin/phosh-inner" for t in args[1:]):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def stop_desktops():
+    skip = our_ancestors()
+    victims = []
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            pid = int(path.split("/")[2])
+        except Exception:
+            continue
+        if pid not in skip and matches_proc(pid):
+            victims.append(pid)
+    for pid in victims:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    time.sleep(1.5)
+    skip = our_ancestors()
+    for pid in victims:
+        if pid in our_ancestors():
+            continue
+        if os.path.exists(f"/proc/{pid}"):
+            try:
+                if matches_proc(pid):
+                    os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+    time.sleep(0.8)
+    for f in glob.glob("/run/user/1000/wayland-*") + glob.glob("/run/user/0/wayland-*"):
+        try:
+            os.unlink(f)
+        except Exception:
+            pass
+
+
+def ensure_env():
+    env = os.environ.copy()
+    env.update({
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": "/home/ygf",
+        "USER": "ygf",
+        "LOGNAME": "ygf",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "XDG_CONFIG_HOME": "/home/ygf/.config",
+        "XDG_DATA_HOME": "/home/ygf/.local/share",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "LIBSEAT_BACKEND": "noop",
+        "GDK_BACKEND": "wayland",
+        "XDG_SESSION_TYPE": "wayland",
+    })
+    os.makedirs("/run/user/1000", mode=0o700, exist_ok=True)
+    os.chmod("/run/user/1000", 0o700)
+    try:
+        if not os.path.isdir("/dev/shm") or "tmpfs on /dev/shm" not in open("/proc/mounts").read():
+            os.makedirs("/dev/shm", exist_ok=True)
+            subprocess.run(["mount", "-t", "tmpfs", "-o", "size=512M,mode=1777", "tmpfs", "/dev/shm"],
+                           check=False)
+        os.chmod("/dev/shm", 0o1777)
+    except Exception:
+        pass
+    os.makedirs("/run/dbus", exist_ok=True)
+    if not os.path.exists("/run/dbus/system_bus_socket"):
+        subprocess.run(["dbus-daemon", "--system", "--fork"], env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(["gdbus", "call", "--address=unix:path=/run/user/1000/bus",
+                        "--dest=org.freedesktop.DBus", "--object-path=/org/freedesktop/Dbus",
+                        "--method=org.freedesktop.DBus.Peer.Ping"],
+                       env=env, capture_output=True, timeout=3, check=True)
+    except Exception:
+        for f in glob.glob("/run/user/1000/bus*"):
+            try:
+                os.unlink(f)
+            except Exception:
+                pass
+        subprocess.run(["dbus-daemon", "--session", "--fork",
+                        "--address=unix:path=/run/user/1000/bus"],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
+        time.sleep(0.8)
+    if not any("systemd-udevd" in open(p, "rb").read().decode(errors="ignore")
+               for p in glob.glob("/proc/[0-9]*/cmdline")):
+        subprocess.Popen(["/usr/lib/systemd/systemd-udevd", "--daemon"],
+                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+    for f in glob.glob("/sys/class/input/*/uevent") + glob.glob("/sys/class/drm/*/uevent"):
+        try:
+            open(f, "w").write("add\n")
+        except Exception:
+            pass
+    try:
+        bl = "/sys/class/backlight/ktz8866-backlight/brightness"
+        if int(open(bl).read().strip()) == 0:
+            open(bl, "w").write("600\n")
+    except Exception:
+        pass
+    return env
+
+
+def launch(cmd, env, logfile):
+    lf = open(logfile, "ab", buffering=0)
+    p = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
+                         stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+    return p
+
+
+def start_weston(env):
+    env = env.copy()
+    env["XDG_SESSION_DESKTOP"] = "weston"
+    env["XDG_CURRENT_DESKTOP"] = "Weston"
+    logf = "/tmp/weston.log"
+    open(logf, "w").close()
+    p = launch(["/usr/bin/weston", "--backend=drm",
+                "--config=/home/ygf/.config/weston.ini", f"--log={logf}"], env, logf)
+    time.sleep(3)
+    alive = False
+    for f in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(f).read().strip() == "weston":
+                alive = True
+                break
+        except Exception:
+            pass
+    if p.poll() is not None or not alive:
+        log("Weston failed to stay running!")
+        return False
+    log("Weston started OK")
+    return True
+
+
+def start_phosh(env):
+    env = env.copy()
+    env.update({
+        "WLR_BACKENDS": "drm,libinput",
+        "XDG_SESSION_DESKTOP": "phosh",
+        "XDG_CURRENT_DESKTOP": "Phosh:GNOME",
+        "DESKTOP_SESSION": "phosh",
+        "XDG_CURRENT_DESKTOP": "Phosh:GNOME",
+        "NO_AT_BRIDGE": "1",
+        "MOZ_ENABLE_WAYLAND": "1",
+        "QT_QPA_PLATFORM": "wayland",
+    })
+    for k in ("sm.puri.phosh enable-suspend false",):
+        pass
+    settings = [
+        ("org.gnome.desktop.session", "idle-delay", "0"),
+        ("org.gnome.desktop.screensaver", "lock-enabled", "false"),
+        ("org.gnome.desktop.screensaver", "idle-activation-enabled", "false"),
+        ("org.gnome.desktop.lockdown", "disable-lock-screen", "true"),
+        ("sm.puri.phosh", "enable-suspend", "false"),
+        ("sm.puri.phosh", "favorites",
+         "['org.gnome.Epiphany.desktop', 'thunar.desktop', 'org.xfce.mousepad.desktop', 'muyu-terminal.desktop', 'muyu-weston.desktop']"),
+    ]
+    for schema, key, val in settings:
+        subprocess.run(["gsettings", "set", schema, key, val],
+                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open("/tmp/phosh.log", "w").close()
+    open("/tmp/phosh-shell.log", "w").close()
+    open("/tmp/phosh-osk.log", "w").close()
+    p = launch(["/usr/bin/phoc", "-S", "-C", "/etc/muyu/phoc.ini",
+                "-E", "/usr/local/bin/phosh-inner"], env, "/tmp/phosh.log")
+    for _ in range(12):
+        time.sleep(0.5)
+        if p.poll() is not None:
+            break
+        found_phosh = False
+        for f in glob.glob("/proc/[0-9]*/comm"):
+            try:
+                if open(f).read().strip() == "phosh":
+                    found_phosh = True
+                    break
+            except Exception:
+                pass
+        if found_phosh:
+            time.sleep(3)
+            log("Phosh started OK")
+            return True
+    log("Phosh failed to start; falling back to Weston")
+    stop_desktops()
+    return start_weston(env)
+
+
+def start_kde(env):
+    env = env.copy()
+    env.pop("WAYLAND_DISPLAY", None)
+    logf = "/tmp/start-plasma.log"
+    open(logf, "w").close()
+    p = launch(["/usr/local/sbin/start-plasma"], env, logf)
+    for _ in range(60):
+        time.sleep(0.5)
+        comms = set()
+        for f in glob.glob("/proc/[0-9]*/comm"):
+            try:
+                comms.add(open(f).read().strip())
+            except Exception:
+                pass
+        if "kwin_wayland" in comms and "plasmashell" in comms:
+            time.sleep(3)
+            log("KDE Plasma started OK")
+            subprocess.Popen(
+                ["/usr/local/sbin/muyu-plasma-postsetup"],
+                env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+    log("Plasma did not fully come up; check /tmp/plasma.log")
+    return False
+
+
+def main():
+    target = sys.argv[1] if len(sys.argv) > 1 else "kde"
+    if target not in TARGETS:
+        print("Usage: switch-desktop [kde|weston|phosh]", file=sys.stderr)
+        return 2
+    lock = open("/run/desktop-switch.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    log(f"Switching to {target}")
+    stop_desktops()
+    env = ensure_env()
+    if target == "kde":
+        ok = start_kde(env)
+        if not ok:
+            log("Falling back to weston after KDE failure")
+            stop_desktops()
+            ok = start_weston(env)
+    elif target == "weston":
+        ok = start_weston(env)
+    else:
+        ok = start_phosh(env)
+    actual = target if ok else "weston"
+    open("/run/current-desktop", "w").write(actual + "\n")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

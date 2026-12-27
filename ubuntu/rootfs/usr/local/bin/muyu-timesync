@@ -1,0 +1,25 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SAVE=/var/lib/muyu-time
+if [ -f "$SAVE" ]; then
+    LAST=$(cat "$SAVE" 2>/dev/null)
+    [ -n "$LAST" ] && date -u -s "@$LAST" >/dev/null 2>&1 || true
+fi
+(
+    for i in $(seq 1 30); do
+        sleep 4
+        HDR=$(curl -sI --max-time 5 http://mirrors.aliyun.com/ubuntu-ports/ 2>/dev/null | grep -i '^Date:' | head -1)
+        if [ -z "$HDR" ] && [ -f /etc/apt/detect-proxy.sh ]; then
+            PROXY=$(/etc/apt/detect-proxy.sh 2>/dev/null)
+            if [ "$PROXY" != "DIRECT" ] && [ -n "$PROXY" ]; then
+                HDR=$(curl -sI --max-time 5 -x "$PROXY" http://mirrors.aliyun.com/ubuntu-ports/ 2>/dev/null | grep -i '^Date:' | head -1)
+            fi
+        fi
+        if [ -n "$HDR" ]; then
+            if date -u -s "$(echo "$HDR" | sed 's/^[Dd]ate: *//' | tr -d '\r')" >/dev/null 2>&1; then
+                date +%s > "$SAVE"
+                exit 0
+            fi
+        fi
+    done
+) &

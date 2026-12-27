@@ -1,0 +1,31 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p /run/wpa_supplicant /run/NetworkManager /run/dbus
+pgrep -x dbus-daemon >/dev/null 2>&1 || dbus-daemon --system --fork >/dev/null 2>&1 || true
+WIFACE=$(iw dev 2>/dev/null | awk '/Interface/{print $2; exit}')
+if [ -n "$WIFACE" ] && [ -d /sys/class/net/wlp1s0 -o -n "$WIFACE" ]; then
+    ip link set "$WIFACE" up 2>/dev/null || true
+    # udev settle before NM: avoid interim wlan0 placeholder device
+    udevadm settle -t 3 2>/dev/null || true
+    if ls /sys/class/net/wlan* >/dev/null 2>&1 && ! ls /sys/class/net/wlp* >/dev/null 2>&1; then
+        for inf in /sys/class/net/wlan*; do echo add > "$inf/uevent" 2>/dev/null || true; done
+        udevadm settle -t 3 2>/dev/null || true
+        sleep 2
+    fi
+    pgrep -x wpa_supplicant >/dev/null 2>&1 || \
+        /usr/sbin/wpa_supplicant -B -u -s -O /run/wpa_supplicant >/tmp/wpa_supplicant_dbus.log 2>&1 || true
+    if ! pgrep -x NetworkManager >/dev/null 2>&1; then
+        setsid /usr/sbin/NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
+        sleep 2
+    fi
+else
+    if [ -n "$WIFACE" ] && [ -f /etc/wpa_supplicant.conf ] && grep -q "network={" /etc/wpa_supplicant.conf; then
+        ip link set "$WIFACE" up 2>/dev/null || true
+        pgrep -x wpa_supplicant >/dev/null 2>&1 || wpa_supplicant -B -i "$WIFACE" -c /etc/wpa_supplicant.conf >/dev/null 2>&1 || true
+        if ! ip -4 addr show "$WIFACE" | grep -q "inet "; then
+            pgrep -x udhcpc >/dev/null 2>&1 || /usr/local/bin/busybox udhcpc -i "$WIFACE" -b -t 0 -T 3 -s /etc/udhcpc/default.script >/tmp/udhcpc.log 2>&1 &
+        fi
+    fi
+fi
+grep -E "^nameserver" /etc/resolv.conf >/dev/null || echo "nameserver 223.5.5.5" >> /etc/resolv.conf
+/usr/local/bin/muyu-timesync

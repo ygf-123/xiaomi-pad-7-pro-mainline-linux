@@ -1,0 +1,33 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+if [ ! -d /sys/class/sound/card0 ]; then
+    python3 - <<'PY'
+import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+# mount Ubuntu /usr/lib/firmware onto initramfs /lib/firmware (PID 1 root)
+rc = libc.mount(b"/usr/lib/firmware", b"/proc/1/root/lib/firmware", None, 4096, None)
+if rc != 0:
+    libc.mount(b"/lib/firmware", b"/proc/1/root/lib/firmware", None, 4096, None)
+PY
+    sleep 1
+    # muyu audio bind retry: codecs/ADSP may take >7s to become ready
+    for i in $(seq 1 15); do
+        if [ -d /sys/class/sound/card0 ]; then break; fi
+        if [ -L /sys/bus/platform/devices/sound/driver ]; then
+            echo sound > /sys/bus/platform/drivers/snd-sc8280xp/unbind 2>/dev/null || true
+            sleep 1
+        fi
+        echo sound > /sys/bus/platform/drivers/snd-sc8280xp/bind 2>/dev/null || true
+        sleep 2
+    done
+fi
+# set HiFi verb and enable speaker device via UCM (try card name & hw:0)
+alsaucm -c hw:0 set _verb HiFi set _enadev Speaker set _enadev Mic >/dev/null 2>&1 || true
+# fallback raw mixer sets matching HiFi.conf in case UCM path mismatches
+amixer -c 0 sset 'QUINARY_MI2S_RX Audio Mixer MultiMedia1' 1 >/dev/null 2>&1 || true
+amixer -c 0 cset name='QUINARY_MI2S_RX Audio Mixer MultiMedia1' 1 >/dev/null 2>&1 || true
+for s in SpkrTopLeft SpkrBotLeft SpkrTopRight SpkrBotRight; do
+    amixer -c 0 cset name="$s Profile Set" 0 >/dev/null 2>&1 || true
+    amixer -c 0 cset name="$s PCM Playback Volume" 150 >/dev/null 2>&1 || true
+    amixer -c 0 cset name="$s Playback Switch" 1 >/dev/null 2>&1 || true
+done

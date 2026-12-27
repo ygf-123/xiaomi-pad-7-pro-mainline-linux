@@ -1,0 +1,9 @@
+# Keep LF line endings in the repository and working tree on every OS.
+# These files are consumed by Linux on the tablet; CRLF would break
+# shebangs (/bin/bash^M) and config parsing.
+* text=auto eol=lf
+*.img binary
+*.bin binary
+*.gz binary
+*.tar binary
+*.patch binary

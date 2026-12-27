@@ -23,7 +23,7 @@
 除了本仓库主线描述的 Arch Linux ARM 方案，Slot B 也被替换为 **Ubuntu 24.04 (noble) arm64 + KDE Plasma 5.27 Wayland** 并在真机持续调通，相关产物、驱动修复与现状记录在 [`ubuntu/`](ubuntu/) 目录：
 
 - 🔧 [`ubuntu/kernel/`](ubuntu/kernel/)：原装磁吸键盘/触控板驱动 `hid-nanosic-wn8030.c` 的多子包解析 + MiAuth 状态机 + 主动初始化修复（补丁 `0041`）；
-- 🖥️ [`ubuntu/system/`](ubuntu/system/)：无 systemd 启动下的电源/合盖/键盘背光守护、开机强制锁屏、自研 uinput 大按键屏幕键盘（任务栏图标切换）、`ygf` 普通用户桌面、logind 兼容桥；
+- 🖥️ [`ubuntu/rootfs/`](ubuntu/rootfs/)（说明见 [`ubuntu/system/README.md`](ubuntu/system/README.md)）：设备端 rootfs overlay — 无 systemd 启动下的电源/合盖/键盘背光守护、开机强制锁屏、自研 uinput 大按键屏幕键盘（任务栏图标切换）、`ygf` 普通用户桌面、logind 兼容桥；
 - 📦 [`ubuntu/images/`](ubuntu/images/)：最终 boot 镜像 `boot_kbd2.img` 与 Ubuntu 根文件系统 tar；
 - 📄 [`ubuntu/docs/STATUS.md`](ubuntu/docs/STATUS.md) 与 [`ubuntu/docs/HANDOVER.md`](ubuntu/docs/HANDOVER.md)：当前修复状况全景 + 给后续维护者/AI 的操作手册。
 

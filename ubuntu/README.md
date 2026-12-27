@@ -8,7 +8,7 @@
   1. [`docs/STATUS.md`](docs/STATUS.md) — 目前修到什么程度、每个问题的根因与验证方法；
   2. [`docs/HANDOVER.md`](docs/HANDOVER.md) — 换一个 AI / 换一个人接手时的操作手册（连接、重启、编译、避坑）；
   3. [`kernel/README.md`](kernel/README.md) — 键盘驱动修复内容与内核镜像打包要点；
-  4. [`system/README.md`](system/README.md) — 用户态脚本清单与设备路径映射。
+  4. [`system/README.md`](system/README.md) — 用户态文件清单、设备路径映射与行为说明（实体在 [`rootfs/`](rootfs/)）。
 
 ## 目录
 
@@ -20,16 +20,14 @@ ubuntu/
 ├── kernel/
 │   ├── hid-nanosic-wn8030.c       # 修好的原装磁吸键盘/触控板驱动源码（最终版）
 │   └── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
-├── system/                        # 用户态脚本（设备上的最终位置见 system/README.md）
-│   ├── pwrkey-daemon.py           # 空闲关屏 + 合盖熄屏/锁屏 + 键盘背光联动
-│   ├── touch-kbd.py               # 自研 uinput 屏幕键盘 v2（大按键/数字页/长按连发）
-│   ├── run-kbd                    # 任务栏键盘图标 -> 切换显示/隐藏
-│   ├── muyu-kbd-auto.py           # 屏幕键盘保活（仅常驻，不再按焦点自动弹出）
-│   ├── muyu-lock-on-boot.py       # 开机强制锁屏
-│   ├── muyu-logind-bridge.py      # 无 systemd 环境的 org.freedesktop.login1 兼容桥
-│   ├── muyu-power-action.sh       # 关机/重启/睡眠动作
-│   ├── desktop/                   # .desktop 启动器
-│   ├── udev/ apt/ pam/            # udev 规则、apt 代理/屏蔽 snapd/Chrome 源、PAM 片段
+├── rootfs/                        # 设备端 rootfs overlay（2026-12-28 实机拉取，按真实路径镜像，53 个文件）
+│   ├── sbin/muyu-init             # 启动总入口
+│   ├── usr/local/bin/             # pwrkey-daemon.py / touch-kbd.py / run-kbd / xiaomi_devauth ...
+│   ├── usr/local/sbin/            # switch-desktop / start-plasma / muyu-logind-bridge.py ...
+│   ├── usr/share/                 # muyu-*.desktop、ALSA 片段
+│   ├── etc/                       # udev / apt / pam / NetworkManager / dbus / udhcpc / muyu
+│   └── SHA256SUMS                 # 与设备逐字节一致的校验值
+├── system/README.md               # overlay 文件清单、设备路径对照与行为说明
 ├── images/
 │   ├── boot_kbd2.img              # 最终 boot 镜像（修复后的键盘驱动 + 正确 boot 头）
 │   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04 根文件系统基线（刷机用）

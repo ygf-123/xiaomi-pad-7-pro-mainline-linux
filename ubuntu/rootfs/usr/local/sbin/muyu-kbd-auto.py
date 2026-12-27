@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Keep touch-kbd.py resident (hidden); display is toggled only from the taskbar."""
-import fcntl, glob, os, socket, subprocess, time
-
-XNUM = max([int(p.rsplit('X', 1)[1]) for p in glob.glob('/tmp/.X11-unix/X*')
-            if p.rsplit('X', 1)[1].isdigit()] + [0])
+import fcntl, os, socket, subprocess, time
 
 os.environ.update(
     XDG_RUNTIME_DIR='/run/user/1000',
     DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1000/bus',
     WAYLAND_DISPLAY='wayland-0',
-    DISPLAY=':' + str(XNUM),
+    DISPLAY=':' + str(max([int(p.rsplit('X',1)[1]) for p in __import__('glob').glob('/tmp/.X11-unix/X*') if p.rsplit('X',1)[1].isdigit()] + [0])),
     HOME='/home/ygf',
     PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     GDK_BACKEND='x11',

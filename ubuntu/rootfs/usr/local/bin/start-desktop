@@ -1,0 +1,8 @@
+#!/bin/bash
+# Boot-time desktop entry: keep Weston as safe default until Phosh is approved.
+DEFAULT_FILE=/etc/muyu/default-desktop
+DESKTOP=weston
+if [ -f "$DEFAULT_FILE" ]; then
+    DESKTOP=$(head -n1 "$DEFAULT_FILE" | tr -d ' \r\n')
+fi
+exec /usr/sbin/runuser -u ygf -- /usr/local/sbin/switch-desktop "$DESKTOP"

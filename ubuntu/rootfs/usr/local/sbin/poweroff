@@ -1,0 +1,8 @@
+#!/bin/bash
+date +%s > /var/lib/muyu-time 2>/dev/null
+sync
+echo s > /proc/sysrq-trigger 2>/dev/null
+sleep 1
+echo u > /proc/sysrq-trigger 2>/dev/null
+echo "Note: if USB power cable is connected, Qualcomm PMIC may auto-boot again. Unplug USB to stay powered off."
+exec /usr/local/bin/busybox poweroff -f

@@ -1,0 +1,19 @@
+#!/bin/sh
+case "$1" in
+    deconfig)
+        ip addr flush dev "$interface"
+        ;;
+    bound|renew)
+        ip addr flush dev "$interface"
+        ip addr add "$ip/${subnet:-255.255.255.0}" dev "$interface" 2>/dev/null || ip addr add "$ip/24" dev "$interface"
+        if [ -n "$router" ]; then
+            ip route del default dev "$interface" 2>/dev/null
+            for r in $router; do ip route add default via "$r" dev "$interface" metric 100 2>/dev/null; done
+        fi
+        if [ -n "$dns" ]; then
+            : > /etc/resolv.conf.udhcpc
+            for d in $dns; do echo "nameserver $d" >> /etc/resolv.conf.udhcpc; done
+            cp /etc/resolv.conf.udhcpc /etc/resolv.conf
+        fi
+        ;;
+esac

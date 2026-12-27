@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=屏幕键盘 (切换)
+Name[en]=Touch Keyboard Toggle
+Exec=/usr/local/bin/run-kbd
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;System;
+Keywords=keyboard;kbd;touch;键盘;

@@ -29,19 +29,21 @@ sync; echo b > /proc/sysrq-trigger    # 可靠重启（无 systemd 时 /sbin/reb
 
 | 设备路径 | 作用 | 本仓库对应 |
 | --- | --- | --- |
-| `/sbin/muyu-init` | 启动总入口：挂载/权限/启动硬件守护/起桌面 | 仅设备上（**最终版未同步到仓库**，见 `system/README.md`） |
-| `/usr/local/bin/start-desktop` | `runuser -u ygf -- /usr/local/sbin/switch-desktop "$DESKTOP"` | 同上 |
-| `/usr/local/sbin/switch-desktop` | 桌面环境切换/会话总线/Xwayland | 同上 |
-| `/usr/local/sbin/start-plasma` | 拉起 kwin_wayland、plasmashell、kded5、fcitx5、kbd 守护、开机锁屏 | 同上 |
-| `/usr/local/bin/pwrkey-daemon.py` | 空闲关屏/合盖/键盘背光 | `system/pwrkey-daemon.py` ✅ 最终版 |
-| `/usr/local/bin/touch-kbd.py` | 屏幕键盘 v2 | `system/touch-kbd.py` ✅ 最终版 |
-| `/usr/local/bin/run-kbd` | 任务栏切换键盘 | `system/run-kbd`（按行为重建） |
-| `/usr/local/sbin/muyu-kbd-auto.py` | 键盘保活 | `system/muyu-kbd-auto.py`（按迁移补丁重建） |
-| `/usr/local/sbin/muyu-lock-on-boot.py` | 开机锁屏 | `system/muyu-lock-on-boot.py`（按迁移补丁重建） |
-| `/usr/local/sbin/muyu-logind-bridge.py` | logind 兼容桥 | `system/muyu-logind-bridge.py` |
-| `/usr/local/sbin/muyu-power-action.sh` | 关机/重启/睡眠 | `system/muyu-power-action.sh` |
-| `/usr/local/sbin/muyu-plasma-postsetup` | 托盘/缩放等后处理 | 仅设备上 |
-| `/etc/muyu/no-boot-lock` | 临时关闭开机锁屏（调试） | — |
+| `/sbin/muyu-init` | 启动总入口：挂载/权限/启动硬件守护/起桌面 | `rootfs/sbin/muyu-init` ✅ 实机最终版 |
+| `/usr/local/bin/start-desktop` | `runuser -u ygf -- /usr/local/sbin/switch-desktop "$DESKTOP"` | `rootfs/usr/local/bin/start-desktop` ✅ |
+| `/usr/local/sbin/switch-desktop` | 桌面环境切换/会话总线/Xwayland | `rootfs/usr/local/sbin/switch-desktop` ✅ |
+| `/usr/local/sbin/start-plasma` | 拉起 kwin_wayland、plasmashell、kded5、fcitx5、kbd 守护、开机锁屏 | `rootfs/usr/local/sbin/start-plasma` ✅ |
+| `/usr/local/bin/pwrkey-daemon.py` | 空闲关屏/合盖/键盘背光 | `rootfs/usr/local/bin/pwrkey-daemon.py` ✅ |
+| `/usr/local/bin/touch-kbd.py` | 屏幕键盘 v2 | `rootfs/usr/local/bin/touch-kbd.py` ✅ |
+| `/usr/local/bin/run-kbd` | 任务栏切换键盘 | `rootfs/usr/local/bin/run-kbd` ✅ |
+| `/usr/local/sbin/muyu-kbd-auto.py` | 键盘保活 | `rootfs/usr/local/sbin/muyu-kbd-auto.py` ✅ |
+| `/usr/local/sbin/muyu-lock-on-boot.py` | 开机锁屏 | `rootfs/usr/local/sbin/muyu-lock-on-boot.py` ✅ |
+| `/usr/local/sbin/muyu-logind-bridge.py` | logind 兼容桥 | `rootfs/usr/local/sbin/muyu-logind-bridge.py` ✅ |
+| `/usr/local/sbin/muyu-power-action.sh` | 关机/重启/睡眠 | `rootfs/usr/local/sbin/muyu-power-action.sh` ✅ |
+| `/usr/local/sbin/muyu-plasma-postsetup` | 托盘/缩放等后处理 | `rootfs/usr/local/sbin/muyu-plasma-postsetup` ✅ |
+| `/usr/local/bin/xiaomi_devauth` + `/usr/local/sbin/muyu-kbd-auth` | MiAuth 离线 token 计算与看门狗 | `rootfs/usr/local/bin/`、`rootfs/usr/local/sbin/` ✅（另需 `/lib/firmware/devauth.mbn`） |
+| `/etc/muyu/no-boot-lock` | 临时关闭开机锁屏（调试） | 运行期开关，非持久文件 |
+| 其余 40 余个辅助脚本与 `/etc` 配置 | 网络/蓝牙/音频/红外/启动器/udev/apt/pam | `ubuntu/rootfs/`（完整对照见 `system/README.md`） |
 | `/root/kernel-build/linux-7.4/` | 内核源码树（已打 0001–0041 补丁） | `kernel/` |
 | `/root/kernel-build/boot_kbd2.img` | 当前刷入的 boot 镜像 | `images/boot_kbd2.img` |
 
@@ -78,7 +80,7 @@ sync; echo b > /proc/sysrq-trigger    # 可靠重启（无 systemd 时 /sbin/reb
 
 ## 7. 建议的下一步（按价值排序）
 
-1. **补齐仓库缺失的最终集成脚本**：平板重新连上 USB 后，把设备上最终的 `/sbin/muyu-init`、`start-desktop`、`switch-desktop`、`start-plasma`、`muyu-plasma-postsetup`、`run-kbd` 等复制回 `ubuntu/system/final/` 并提交（当前仓库里这些只有设备上的版本或重建版）。
+1. ~~补齐仓库缺失的最终集成脚本~~ ✅ **已完成（2026-12-28）**：53 个设备端文件已从平板实机拉取到 `ubuntu/rootfs/`（含 `SHA256SUMS`）。
 2. **WiFi 自动连接**：配置 `/etc/wpa_supplicant/wpa_supplicant.conf` 或改用 NetworkManager，开机自动关联。
 3. **休眠**：若需要真正零耗电，建 swap 文件/分区 + `boot_b` cmdline 加 `resume=`，并改 `pwrkey-daemon` 合盖走 `pm-suspend` 路径；先小步验证恢复。
 4. **屏幕键盘中文候选**：确认 fcitx5 候选窗与自研键盘能同时显示；可考虑把候选词条读过来显示在键盘上方。

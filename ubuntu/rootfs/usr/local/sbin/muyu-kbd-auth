@@ -1,0 +1,13 @@
+#!/bin/bash
+# Xiaomi magnetic keyboard MiAuth daemon supervisor (single instance via flock)
+exec 9>/run/xiaomi_devauth.lock
+flock -n 9 || exit 0
+while true; do
+    for i in $(seq 1 30); do
+        [ -c /dev/nanosic_auth ] && [ -c /dev/tee0 ] && break
+        sleep 1
+    done
+    /usr/local/bin/xiaomi_devauth >>/var/log/xiaomi_devauth.log 2>&1
+    echo "$(date -Is) xiaomi_devauth exited rc=$?, restarting in 3s" >>/var/log/xiaomi_devauth.log
+    sleep 3
+done

@@ -1,7 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=睡眠
+GenericName=Suspend
 Exec=/usr/local/sbin/muyu-power-action.sh suspend
 Icon=system-suspend
 Terminal=false
 Categories=System;
+StartupNotify=false
+NoDisplay=false

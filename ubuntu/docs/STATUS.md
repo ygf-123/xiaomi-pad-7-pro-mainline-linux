@@ -84,8 +84,13 @@
 - 已装 Google Chrome 稳定版 `159.0.8154.112-1`（arm64），源 `/etc/apt/sources.list.d/google-chrome.sources`。
 - 平板 apt 走电脑端代理：`/etc/apt/apt.conf.d/99proxy` → `http://172.16.42.3:3129`（`tools/apt_proxy2.py`，支持 HTTPS CONNECT；旧 3128 版只支持 GET，无法拉 Chrome 的 HTTPS 源）。
 - Ubuntu 源使用阿里云 `mirrors.aliyun.com/ubuntu-ports`（TUNA 会 403）。
-- `/etc/apt/preferences.d/99-no-snapd` 把 `snapd/snap-confine/squashfuse` 的 Pin-Priority 设为 -1，`apt-get -s upgrade` 确认不会拉入 snapd。
+- `/etc/apt/preferences.d/no-snapd` 把 `snapd/snap-confine/squashfuse` 的 Pin-Priority 设为 -1，`apt-get -s upgrade` 确认不会拉入 snapd。
 - 在 `ygf` 下实测 `echo muyu | sudo -S apt update` 成功。
+
+### 2.8 仓库同步（2026-12-28）
+
+- 设备端最终文件（启动脚本、守护、启动器、udev/apt/pam/NM/dbus/udhcpc 配置及 `xiaomi_devauth`，共 53 个）已全部从平板拉取到 [`../rootfs/`](../rootfs/)，按真实路径镜像并附 `SHA256SUMS`；此前按行为重建的 `run-kbd`、`muyu-kbd-auto.py`、`muyu-lock-on-boot.py` 及旧版 `.desktop`/`pam.d/kde` 已替换为实机原版。
+- 未入库：WiFi 凭据（含明文 PSK）、`/lib/firmware/devauth.mbn` 等原厂固件、`/home/ygf/.config` 桌面配置（随 `images/ubuntu-muyu-rootfs.tar.gz` 提供）。
 
 ## 3. 当前尚未完成 / 已知问题
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=重启回安卓 (HyperOS)
+Name[en]=Reboot to Android (HyperOS)
+Exec=/usr/local/bin/muyu-reboot-android-gui
+Icon=system-reboot
+Terminal=false
+Categories=System;
+Keywords=android;hyperos;reboot;安卓;重启;

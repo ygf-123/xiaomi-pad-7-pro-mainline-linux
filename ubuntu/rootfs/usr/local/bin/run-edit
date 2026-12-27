@@ -1,0 +1,8 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export XDG_RUNTIME_DIR=/run/user/0
+export WAYLAND_DISPLAY=wayland-1
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus
+export GDK_BACKEND=wayland
+export QT_QPA_PLATFORM=wayland
+setsid mousepad </dev/null >/tmp/run-edit.log 2>&1 &

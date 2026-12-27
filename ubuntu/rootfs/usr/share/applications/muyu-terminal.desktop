@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=终端 (Terminal)
+Exec=/usr/bin/foot
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;

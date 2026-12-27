@@ -1,0 +1,48 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SSID="$1"
+PASS="$2"
+WIFACE=$(iw dev 2>/dev/null | awk '/Interface/{print $2; exit}')
+if [ -z "$WIFACE" ]; then
+    echo "No Wi-Fi interface found"
+    exit 1
+fi
+if [ -z "$SSID" ]; then
+    echo "Usage: wifi-connect <SSID> [PASSWORD]"
+    [ -f /etc/wpa_supplicant.conf ] && grep ssid= /etc/wpa_supplicant.conf
+    exit 1
+fi
+touch /etc/resolv.conf
+python3 - "$SSID" "$PASS" > /etc/wpa_supplicant.conf.new <<'PY'
+import sys, hashlib
+ssid, pw = sys.argv[1], sys.argv[2]
+esc = ssid.replace('\\', '\\\\').replace('"', '\\"')
+print('ctrl_interface=DIR=/run/wpa_supplicant GROUP=0')
+print('update_config=0')
+print('network={')
+print(f'    ssid="{esc}"')
+if pw:
+    psk = hashlib.pbkdf2_hmac('sha1', pw.encode('utf-8'), ssid.encode('utf-8'), 4096, 32).hex()
+    print(f'    psk={psk}')
+else:
+    print('    key_mgmt=NONE')
+print('    priority=10')
+print('}')
+PY
+mv /etc/wpa_supplicant.conf.new /etc/wpa_supplicant.conf
+chmod 600 /etc/wpa_supplicant.conf
+ip link set "$WIFACE" up
+pkill wpa_supplicant 2>/dev/null || true
+sleep 1
+wpa_supplicant -B -i "$WIFACE" -c /etc/wpa_supplicant.conf >/dev/null 2>&1
+echo "Associating with '$SSID' on $WIFACE ..."
+for i in 1 2 3 4 5 6; do
+    sleep 2
+    if wpa_cli -i "$WIFACE" status 2>/dev/null | grep -q "wpa_state=COMPLETED"; then
+        break
+    fi
+done
+wpa_cli -i "$WIFACE" status 2>/dev/null | grep -E "wpa_state|ssid|ip_address"
+pkill udhcpc 2>/dev/null; /usr/local/bin/busybox udhcpc -b -s /etc/udhcpc/default.script -i "$WIFACE" -t 10 -T 2 2>/usr/local/bin/busybox udhcpc -i "$WIFACE" -t 8 -T 2 -n -q 2>&1 | tail -41 | tail -4
+grep -E "^nameserver" /etc/resolv.conf >/dev/null || echo "nameserver 223.5.5.5" >> /etc/resolv.conf
+ip addr show "$WIFACE" | grep inet || echo "NO_IP_YET"
