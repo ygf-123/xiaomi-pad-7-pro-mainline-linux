@@ -12,15 +12,19 @@ case "$1" in
         sync
         echo b > /proc/sysrq-trigger
         ;;
-    suspend)
+    suspend|hibernate)
+        # Kernel deep suspend is unreliable on this port (WiFi phy0 power domain
+        # aborts suspend/resume); emulate sleep as screen off + lock.  pwrkey-daemon
+        # notices the externally blanked screen and wakes on touch or power key.
         sync
-        echo mem > /sys/power/state
-        echo "$(date '+%F %T') suspend returned" >> "$LOG"
-        ;;
-    hibernate)
-        sync
-        echo disk > /sys/power/state
-        echo "$(date '+%F %T') hibernate returned" >> "$LOG"
+        for b in /sys/class/backlight/*/brightness; do
+            echo 0 > "$b" 2>/dev/null || true
+        done
+        echo 0 > /sys/class/leds/nanosic::kbd_backlight/brightness 2>/dev/null || true
+        runuser -u ygf -- env HOME=/home/ygf XDG_RUNTIME_DIR=/run/user/1000 \
+            DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+            /usr/bin/qdbus org.kde.screensaver /ScreenSaver Lock >/dev/null 2>&1 || true
+        echo "$(date '+%F %T') suspend emulated: screen off + lock" >> "$LOG"
         ;;
     *)
         echo "unknown action: $1" >> "$LOG"

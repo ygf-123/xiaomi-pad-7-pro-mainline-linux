@@ -1,0 +1,2 @@
+#!/bin/bash
+exec /usr/bin/setsid /usr/local/sbin/switch-desktop phosh

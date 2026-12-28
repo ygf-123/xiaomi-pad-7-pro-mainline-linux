@@ -1,9 +1,14 @@
 #!/bin/bash
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SAVE=/var/lib/muyu-time
+# Restore the persisted timestamp ONLY if it is newer than the current clock
+# (the RTC on this tablet may come up behind/ahead; never move the clock back).
 if [ -f "$SAVE" ]; then
     LAST=$(cat "$SAVE" 2>/dev/null)
-    [ -n "$LAST" ] && date -u -s "@$LAST" >/dev/null 2>&1 || true
+    NOW=$(date +%s)
+    if [ -n "$LAST" ] && [ "$LAST" -gt "$NOW" ] 2>/dev/null; then
+        date -u -s "@$LAST" >/dev/null 2>&1 || true
+    fi
 fi
 (
     for i in $(seq 1 30); do

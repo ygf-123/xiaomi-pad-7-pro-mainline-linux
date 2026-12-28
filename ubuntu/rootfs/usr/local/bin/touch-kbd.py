@@ -28,6 +28,14 @@ import socket
 MANUAL_SHOW_FLAG = '/run/user/1000/touch-kbd-manual-show'
 USER_HIDE_FLAG = '/run/user/1000/touch-kbd-user-hide'
 
+# Single-instance guard must run BEFORE importing GI/setup_uinput: otherwise every
+# duplicate spawn registers a throwaway MUYU-TouchKBD2 uinput device before exiting.
+_lock_fd = open('/run/user/1000/touch-kbd.lock', 'w')
+try:
+    fcntl.flock(_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    os._exit(0)
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('GdkX11', '4.0')
@@ -339,7 +347,9 @@ class KbdWindow(Gtk.ApplicationWindow):
                 d = self._get_xd()
                 target = d.create_resource_object('window', self.get_surface().get_xid())
                 target.configure(stack_mode=X.Above)
-                d.sync()
+                # flush() only queues the request; never round-trip in a GLib timer
+                # (sync() could block the whole main loop, freezing the socket server).
+                d.flush()
         except Exception:
             self._xd = None
         return True
@@ -540,8 +550,12 @@ class KbdWindow(Gtk.ApplicationWindow):
     def dump_button_coords(self):
         import json
         try:
+            if not self.get_visible():
+                return False
             surf = self.get_surface()
-            d = display.Display(os.environ["DISPLAY"])
+            if surf is None:
+                return False
+            d = self._get_xd()
             px, py, gw, gh = x11_root_geom(d, surf.get_xid())
             sw = max(1, surf.get_width())
             sh = max(1, surf.get_height())
@@ -632,7 +646,7 @@ class KbdWindow(Gtk.ApplicationWindow):
                 d.screen().root.send_event(
                     ev, event_mask=X.SubstructureNotifyMask | X.SubstructureRedirectMask)
                 target.configure(x=KX, y=KY, width=KW, height=KH, stack_mode=X.Above)
-                d.sync()
+                d.flush()
                 print(f"X11 props applied: pos=({KX},{KY}) size=({KW},{KH})", flush=True)
                 GLib.timeout_add(1500, self.dump_button_coords)
                 return False
@@ -802,7 +816,7 @@ def _show_kbd(self):
                 d = display.Display(os.environ['DISPLAY'])
                 target = d.create_resource_object('window', surf.get_xid())
                 target.change_attributes(override_redirect=True)
-                d.sync()
+                d.flush()
             except Exception:
                 pass
         self.set_visible(True)
@@ -814,12 +828,6 @@ def _show_kbd(self):
 
 
 KbdWindow.show_kbd = _show_kbd
-
-_lock_fd = open('/run/user/1000/touch-kbd.lock', 'w')
-try:
-    fcntl.flock(_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-except OSError:
-    raise SystemExit(0)
 
 app = KbdApp(application_id='com.muyu.touchkbd')
 app.run()

@@ -1,31 +1,41 @@
 #!/bin/bash
+# muyu-net — start NetworkManager for the KDE Wi-Fi tray applet (2026-12-28)
+# Why NM previously saw wlan0 as unmanaged: udev started after the link was created,
+# leaving the link with platform-init; replaying the wireless uevent marks it initialized
+# (and udev names it wlp1s0), after which NM manages it normally.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-mkdir -p /run/wpa_supplicant /run/NetworkManager /run/dbus
-pgrep -x dbus-daemon >/dev/null 2>&1 || dbus-daemon --system --fork >/dev/null 2>&1 || true
-WIFACE=$(iw dev 2>/dev/null | awk '/Interface/{print $2; exit}')
-if [ -n "$WIFACE" ] && [ -d /sys/class/net/wlp1s0 -o -n "$WIFACE" ]; then
-    ip link set "$WIFACE" up 2>/dev/null || true
-    # udev settle before NM: avoid interim wlan0 placeholder device
-    udevadm settle -t 3 2>/dev/null || true
-    if ls /sys/class/net/wlan* >/dev/null 2>&1 && ! ls /sys/class/net/wlp* >/dev/null 2>&1; then
-        for inf in /sys/class/net/wlan*; do echo add > "$inf/uevent" 2>/dev/null || true; done
-        udevadm settle -t 3 2>/dev/null || true
-        sleep 2
+
+# Stop legacy direct-wpa_supplicant watchdog (superceded by NetworkManager).
+pkill -f '^/usr/bin/python3 /usr/local/sbin/muyu-wifi-watchdog.py$' 2>/dev/null || true
+for p in $(pgrep -x wpa_supplicant 2>/dev/null); do
+    if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q '/etc/wpa_supplicant.conf'; then
+        kill "$p" 2>/dev/null || true
     fi
-    pgrep -x wpa_supplicant >/dev/null 2>&1 || \
-        /usr/sbin/wpa_supplicant -B -u -s -O /run/wpa_supplicant >/tmp/wpa_supplicant_dbus.log 2>&1 || true
-    if ! pgrep -x NetworkManager >/dev/null 2>&1; then
-        setsid /usr/sbin/NetworkManager --no-daemon >/tmp/NetworkManager.log 2>&1 &
-        sleep 2
-    fi
-else
-    if [ -n "$WIFACE" ] && [ -f /etc/wpa_supplicant.conf ] && grep -q "network={" /etc/wpa_supplicant.conf; then
-        ip link set "$WIFACE" up 2>/dev/null || true
-        pgrep -x wpa_supplicant >/dev/null 2>&1 || wpa_supplicant -B -i "$WIFACE" -c /etc/wpa_supplicant.conf >/dev/null 2>&1 || true
-        if ! ip -4 addr show "$WIFACE" | grep -q "inet "; then
-            pgrep -x udhcpc >/dev/null 2>&1 || /usr/local/bin/busybox udhcpc -i "$WIFACE" -b -t 0 -T 3 -s /etc/udhcpc/default.script >/tmp/udhcpc.log 2>&1 &
-        fi
-    fi
+done
+
+# Make sure system D-Bus exists (needed by NetworkManager and its supplicant).
+if [ ! -S /run/dbus/system_bus_socket ]; then
+    mkdir -p /run/dbus
+    chown messagebus:messagebus /run/dbus 2>/dev/null || true
+    chmod 755 /run/dbus 2>/dev/null || true
+    dbus-daemon --system --fork >>/tmp/dbus-system.log 2>&1 || true
+    for i in $(seq 1 20); do [ -S /run/dbus/system_bus_socket ] && break; sleep 0.25; done
 fi
-grep -E "^nameserver" /etc/resolv.conf >/dev/null || echo "nameserver 223.5.5.5" >> /etc/resolv.conf
-/usr/local/bin/muyu-timesync
+
+# Fallback: if udev did not replay the wireless link yet, poke it now (wlan0 -> wlp1s0).
+if [ -e /sys/class/net/wlan0 ] && [ ! -e /sys/class/net/wlp1s0 ]; then
+    echo add > /sys/class/net/wlan0/uevent 2>/dev/null || true
+    for i in $(seq 1 20); do [ -e /sys/class/net/wlp1s0 ] && break; sleep 0.25; done
+fi
+
+mkdir -p /run/NetworkManager /run/wpa_supplicant
+if ! pgrep -x NetworkManager >/dev/null 2>&1; then
+    setsid /usr/sbin/NetworkManager --no-daemon --log-level=INFO </dev/null >>/tmp/NM.log 2>&1 &
+fi
+for i in $(seq 1 30); do
+    st=$(nmcli -t -f STATE general status 2>/dev/null || true)
+    [ -n "$st" ] && [ "$st" != "unknown" ] && break
+    sleep 0.5
+done
+nmcli radio wifi on >/dev/null 2>&1 || true
+exit 0

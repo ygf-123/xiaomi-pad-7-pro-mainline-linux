@@ -10,9 +10,51 @@ chown ygf:ygf /run/user/1000 2>/dev/null || true
 chmod 700 /run/user/1000 2>/dev/null || true
 rm -f /tmp/.X11-unix/X* /tmp/.X*-lock /run/user/1000/wayland-0* /run/user/1000/bus 2>/dev/null || true
 chmod 666 /dev/uinput 2>/dev/null || true
+# PAM's unix_chkpwd runs setgid shadow and must read /etc/shadow; if the group is lost
+# (image repack / offline password edit) every lock-screen password is rejected.
+chgrp shadow /etc/shadow /etc/shadow- /etc/gshadow /etc/gshadow- 2>/dev/null || true
+chmod 640 /etc/shadow /etc/shadow- /etc/gshadow /etc/gshadow- 2>/dev/null || true
+# Start udev as root before the desktop: kwin/libinput only handle devices that udev has
+# tagged (ID_INPUT_TOUCHSCREEN etc.). Devices created before udevd is ready never get
+# /run/udev/data entries and the touchscreen stays dead. `udevadm trigger` refuses here
+# ("running in chroot": PID 1 is the initramfs init), so replay via sysfs "add" writes.
+if ! pgrep -x systemd-udevd >/dev/null 2>&1; then
+    /usr/lib/systemd/systemd-udevd --daemon 2>/dev/null || true
+fi
+for i in $(seq 1 40); do [ -S /run/udev/control ] && break; sleep 0.25; done
+# msm DRM and SPI touch drivers probe asynchronously after this script starts; wait for
+# the nodes before fixing ownership, otherwise card0 stays root:root and kwin (ygf) fails.
+for i in $(seq 1 60); do [ -e /dev/dri/card0 ] && break; sleep 0.25; done
+for i in $(seq 1 20); do ls /dev/input/event* >/dev/null 2>&1 && break; sleep 0.25; done
+# Replay add events so udev processes devices that appeared before udevd was ready.
+for u in /sys/class/drm/*/uevent /sys/class/input/event*/uevent /sys/class/input/input*/uevent \
+         /sys/class/backlight/*/uevent /sys/class/leds/*/uevent /sys/class/rfkill/*/uevent \
+         /sys/class/video4linux/*/uevent /sys/class/sound/*/uevent /sys/class/misc/ir_spi/uevent; do
+    [ -w "$u" ] && echo add > "$u" 2>/dev/null || true
+done
+# Let udev initialise network links too: NetworkManager (and its taskbar applet) only
+# manages links that udev marked initialized; otherwise wlan0 stays platform-init/unmanaged
+# and never gets the predictable name wlp1s0. Only replay wireless, not usb0 (SSH path).
+for u in /sys/class/net/wlan0/uevent; do
+    [ -w "$u" ] && echo add > "$u" 2>/dev/null || true
+done
+for i in $(seq 1 20); do
+    [ -e /sys/class/net/wlp1s0 ] && break
+    sleep 0.25
+done
+# Wait until udev has tagged the touchscreen (kwin/libinput ignores it otherwise).
+for i in $(seq 1 40); do
+    udevadm info --query=property --name=/dev/input/event2 2>/dev/null | grep -q '^ID_INPUT_TOUCHSCREEN=1$' && break
+    sleep 0.25
+done
 chgrp video /dev/dri/card0 /dev/dri/renderD128 2>/dev/null || true
 chmod 660 /dev/dri/card0 /dev/dri/renderD128 2>/dev/null || true
 for ev in /dev/input/event*; do chgrp input "$ev" 2>/dev/null || true; chmod 660 "$ev" 2>/dev/null || true; done
+# Hardware device permissions for the desktop user (camera, IR, rfkill, backlight).
+for v in /dev/video* /dev/media* /dev/v4l-subdev*; do [ -e "$v" ] && chgrp video "$v" 2>/dev/null && chmod 660 "$v" 2>/dev/null; done
+for b in /sys/class/backlight/*/brightness; do [ -e "$b" ] && chgrp video "$b" 2>/dev/null && chmod 660 "$b" 2>/dev/null; done
+[ -e /dev/rfkill ] && chmod 664 /dev/rfkill 2>/dev/null || true
+[ -e /dev/ir_spi ] && chgrp plugdev /dev/ir_spi 2>/dev/null && chmod 660 /dev/ir_spi 2>/dev/null || true
 chown ygf:ygf /tmp/touch-kbd-buttons.json 2>/dev/null || true
 # Runtime logs and lock files writable by the desktop user (ygf).
 for f in /tmp/switch-desktop.log /tmp/start-plasma.log /tmp/plasma.log /tmp/plasmashell.log          /tmp/kded5.log /tmp/fcitx5.log /tmp/panel-init.log /tmp/plasma-postsetup.log          /tmp/powerdevil.log /tmp/kbd-auto.log /tmp/muyu-kbd-auto.log /tmp/touch-kbd.log          /tmp/maliit.log /tmp/bridge-stderr.log /tmp/muyu-lock-on-boot.log /run/desktop-switch.lock /run/current-desktop; do
@@ -30,10 +72,19 @@ fi
 pkill sshd 2>/dev/null || true
 /usr/sbin/sshd
 # Root-owned logind compatibility bridge (KWin logind session / DRM master).
-chown root:root /tmp/muyu-logind-bridge.log 2>/dev/null || true
+# It needs the system bus: start it here as root (switch-desktop runs as ygf and
+# cannot create /run/dbus/system_bus_socket; without it kwin cannot take DRM).
+mkdir -p /run/dbus 2>/dev/null || true
+chown messagebus:messagebus /run/dbus 2>/dev/null || true
+chmod 755 /run/dbus 2>/dev/null || true
+if [ ! -S /run/dbus/system_bus_socket ]; then
+    dbus-daemon --system --fork >>/tmp/dbus-system.log 2>&1 || true
+fi
 for i in $(seq 1 40); do [ -S /run/dbus/system_bus_socket ] && break; sleep 0.25; done
+chown root:root /tmp/muyu-logind-bridge.log 2>/dev/null || true
 if ! ps -eo args | grep -v grep | grep -q "^python3 /usr/local/sbin/muyu-logind-bridge.py$"; then
     setsid python3 /usr/local/sbin/muyu-logind-bridge.py </dev/null >/tmp/bridge-stderr.log 2>&1 &
+    sleep 1
 fi
 echo "muyu-init daemons start at $(date)" >> /tmp/muyu-init.log
 

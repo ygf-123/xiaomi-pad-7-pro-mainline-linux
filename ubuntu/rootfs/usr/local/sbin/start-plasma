@@ -25,10 +25,9 @@ export QT_QPA_PLATFORMTHEME=kde
 export QT_ENABLE_HIGHDPI_SCALING=1
 export GDK_BACKEND=wayland
 export MOZ_ENABLE_WAYLAND=1
-export GTK_IM_MODULE=fcitx
-export QT_IM_MODULE=fcitx
-export XMODIFIERS=@im=fcitx
-export SDL_IM_MODULE=fcitx
+# Wayland 下的屏幕键盘（Maliit）通过 text-input 协议直接和输入框通信；
+# 不再强制 fcitx 输入法模块（否则 Qt/GTK 应用绕过 Wayland 输入法，Maliit 键盘不会弹出）。
+unset QT_IM_MODULE GTK_IM_MODULE XMODIFIERS SDL_IM_MODULE
 export LIBSEAT_BACKEND=seatd
 export XDG_SESSION_ID=c1
 export XDG_SEAT=seat0
@@ -126,7 +125,7 @@ AppletOrder=3;4;5
 panelLengthMode=1
 panelVisibility=0
 lengthMode=1
-thickness=42
+thickness=68
 
 [Containments][2][Applets][3]
 immutability=1
@@ -156,7 +155,7 @@ extraItems=org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery
 knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications,org.kde.plasma.keyboardindicator
 
 [Layout][2][Group]
-thickness=42
+thickness=68
 EOF
 fi
 
@@ -168,8 +167,35 @@ LOG=/tmp/plasma.log
 : > "$LOG"
 cd /home/ygf
 
+# Wait until /dev/dri/card0 exists and is accessible to this user: on cold boot
+# udev grants the video group asynchronously and kwin started too early fails with
+# "failed to open drm device at /dev/dri/card0" -> black screen, touch unusable.
+for i in $(seq 1 120); do
+    if [ -e /dev/dri/card0 ] && [ -r /dev/dri/card0 ] && [ -w /dev/dri/card0 ]; then
+        break
+    fi
+    sleep 0.25
+done
+
+# Configure Maliit on-screen keyboard: English + Simplified Chinese (Pinyin).
+# Default to English so the lock-screen password is typed literally; tap the
+# language key (bottom-left, second key) to switch to Chinese Pinyin.
+if command -v gsettings >/dev/null 2>&1; then
+    if [ "$(gsettings get org.maliit.keyboard.maliit enabled-languages 2>/dev/null)" != "['en', 'zh-hans']" ]; then
+        gsettings set org.maliit.keyboard.maliit enabled-languages "['en', 'zh-hans']" >/dev/null 2>&1 || true
+    fi
+    if [ "$(gsettings get org.maliit.keyboard.maliit active-language 2>/dev/null)" != "'en'" ] && [ "$(gsettings get org.maliit.keyboard.maliit active-language 2>/dev/null)" != "'zh-hans'" ]; then
+        gsettings set org.maliit.keyboard.maliit active-language 'en' >/dev/null 2>&1 || true
+    fi
+    # 关闭自动首字母大写：锁屏密码是全小写，首字母被自动大写会导致解锁失败。
+    if [ "$(gsettings get org.maliit.keyboard.maliit auto-capitalization 2>/dev/null)" != "false" ]; then
+        gsettings set org.maliit.keyboard.maliit auto-capitalization false >/dev/null 2>&1 || true
+    fi
+fi
 # Launch KWin Wayland directly on physical DRM (must not inherit WAYLAND_DISPLAY/DISPLAY).
-setsid env -u WAYLAND_DISPLAY -u DISPLAY /usr/bin/kwin_wayland --drm --socket wayland-0 --xwayland >>"$LOG" 2>&1 &
+# Strip any inherited fcitx IM variables for KWin/lock screen as well; the system
+# on-screen keyboard is Maliit, launched and managed by KWin via --inputmethod.
+setsid env -u WAYLAND_DISPLAY -u DISPLAY -u QT_IM_MODULE -u GTK_IM_MODULE -u XMODIFIERS -u SDL_IM_MODULE KWIN_IM_SHOW_ALWAYS=1 /usr/bin/kwin_wayland --drm --socket wayland-0 --xwayland --inputmethod /usr/bin/maliit-keyboard >>"$LOG" 2>&1 &
 KWIN_PID=$!
 
 # Wait for wayland socket and any Xwayland X socket to come up.
@@ -190,10 +216,8 @@ echo "Xwayland display=$DISPLAY" >>/tmp/start-plasma.log
 # Export environment to D-Bus activation so kded5/plasmashell/plugins inherit it.
 dbus-update-activation-environment --all >/dev/null 2>&1 || true
 
-# Start Fcitx5 Chinese input method (Pinyin) before Plasma apps.
-if ! pgrep -x fcitx5 >/dev/null 2>&1; then
-    setsid /usr/bin/fcitx5 -d --replace >>/tmp/fcitx5.log 2>&1 || true
-fi
+# 屏幕键盘使用 Maliit 拼音输入（见 --inputmethod），不再启动 Fcitx5，避免输入法冲突和 Wayland 诊断弹窗。
+
 
 # Start kded5 and plasmashell directly (no ksmserver/session restore complexity).
 if ! pgrep -x kded5 >/dev/null 2>&1; then
@@ -208,12 +232,8 @@ if ! pgrep -x kglobalaccel5 >/dev/null 2>&1; then
     (setsid /usr/bin/kglobalaccel5 >/dev/null 2>&1 &)
 fi
 
-# Auto-show touch keyboard when text fields gain focus.
-if [ -x /usr/local/sbin/muyu-kbd-auto.py ] || [ -f /usr/local/sbin/muyu-kbd-auto.py ]; then
-    if ! pgrep -f "/usr/local/sbin/muyu-kbd-auto.py" >/dev/null 2>&1; then
-        setsid /usr/bin/python3 /usr/local/sbin/muyu-kbd-auto.py >>/tmp/kbd-auto.log 2>&1 &
-    fi
-fi
+# 旧的自研触摸键盘（touch-kbd.py / muyu-kbd-auto.py）已停用，改用 KWin 拉起的 Maliit 屏幕键盘。
+
 
 # Require password unlock at every boot (screen locker only; no autolock/suspend).
 if ! pgrep -f "/usr/local/sbin/muyu-lock-on-boot.py" >/dev/null 2>&1; then
@@ -228,7 +248,7 @@ import dbus
 bus = dbus.SessionBus()
 ps = bus.get_object('org.kde.plasmashell', '/PlasmaShell')
 iface = dbus.Interface(ps, 'org.kde.PlasmaShell')
-iface.evaluateScript('var panelsList = panels(); for (var i = 0; i < panelsList.length; i++) { panelsList[i].height = 42; }')
+iface.evaluateScript('var panelsList = panels(); for (var i = 0; i < panelsList.length; i++) { panelsList[i].height = 68; }')
 PYEOF
         then
             break

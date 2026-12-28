@@ -5,6 +5,9 @@
 - Hardware lid hall sensor (gpio-keys SW_LID on event4): closing the keyboard
   cover blanks the screen immediately and locks the session; opening restores it.
 - Any input (keyboard, touchpad, mouse, screen keyboard, power key) wakes it.
+  2026-12-28: if SW_LID stays latched at 1 (keyboard cover detached / folded),
+  touch or key activity still wakes the panel and clears the latch instead of
+  leaving the tablet stuck on a blank screen that ignores input.
 - Never triggers system suspend or hibernate.
 """
 import glob
@@ -169,6 +172,18 @@ def main():
             blank_all()
             off = True
 
+        # Detect screen blanked by another component (KDE sleep / DPMS):
+        # treat as off so touch or power key can wake it, and remember latest brightness.
+        if not off:
+            cur = read_bl()
+            if max(cur) > 0:
+                last_val = max(cur)
+                kcur = read_kbd_bl()
+                if kcur > 0:
+                    kbd_last = kcur
+            else:
+                off = True
+
         try:
             r, _, _ = select.select(list(fds.keys()), [], [], 0.5)
         except Exception:
@@ -229,10 +244,18 @@ def main():
             continue
 
         if lid_closed:
+            # The hall switch can stay latched at "closed" (detached / folded keyboard
+            # cover).  Never swallow user input: any touch / key / power press wakes the
+            # panel and releases the lid latch until the next real SW_LID event.
+            if pwr_press or activity:
+                lid_closed = False
+                unblank_all(last_val, kbd_last)
+                off = False
+                last_activity = time.monotonic()
             continue
 
         if pwr_press:
-            if off:
+            if off or max(read_bl()) == 0:
                 unblank_all(last_val, kbd_last)
                 off = False
             else:
@@ -246,7 +269,7 @@ def main():
                 off = True
             last_activity = time.monotonic()
         elif activity:
-            if off:
+            if off or max(read_bl()) == 0:
                 unblank_all(last_val, kbd_last)
                 off = False
             last_activity = time.monotonic()

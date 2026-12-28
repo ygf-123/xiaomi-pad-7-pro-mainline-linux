@@ -6,7 +6,7 @@
 
 | 项目 | 值 |
 | --- | --- |
-| 内核分区 | `boot_b = /dev/sde39`（写入 `boot_kbd2.img`） |
+| 内核分区 | `boot_b = /dev/sde39`（现写入 `boot_touchfix.img`，含 0042；旧 `boot_kbd2.img` 为备份） |
 | 根文件系统 | `/dev/sda33`，GPT `PARTNAME=linux`，ext4，约 220 GiB |
 | 原厂 | Slot A 全部保留（`boot_a = /dev/sde11` **严禁写入**） |
 | 启动链 | bootloader → `boot_b` 的 Android boot v4 镜像（内核 7.4-rc3 + 内嵌 initramfs + DTB）→ initramfs `/init` 找 `PARTNAME=linux` → `chroot` 执行 `/sbin/muyu-init` |
@@ -39,17 +39,13 @@
 - 原因：打包脚本把 Android boot v4 的 offset `44`（cmdline 区）误当 `header_size`（实际在 **offset 20 = 1584**），算出 0 长度头。
 - 正确做法：取一个能正常启动的 boot 镜像（如 `boot_ir.img`）前 4096 字节作头，仅更新 offset `8` = `len(Image + dtb)`、offset `12` 置 0，然后拼接 payload 并 4096 字节对齐。详见 `kernel/README.md`。
 
-### 2.3 屏幕触摸键盘（自研，重写为 v2）
+### 2.3 屏幕触摸键盘（现用 KWin + Maliit 系统输入法）
 
-- 方案决策：Maliit Keyboard 在本环境（KWin Wayland + 无 systemd 会话）服务能起但注册不了输入法、弹不出窗口；Squeekboard 依赖 Wayland input-method 协议、noble 无包需编译，风险高。最终**保留 uinput 注入方案**（对 X11/Wayland 应用都能输入），把 `touch-kbd.py` 重写为 v2：
-  - 4 行大按键（每行最多 10 键，约 97×72 逻辑像素，较旧版宽 ~40%、高 ~55%）；
-  - 顶部中文常用标点条 `，。！？：；（）`；
-  - `123` / `ABC` 独立数字符号页；
-  - `中/英` 切换并显示当前状态；
-  - 退格 `⌫` 长按 0.45 s 后 95 ms 连发（按住 1.3 s 实测产生 8 次退格）；
-  - **无「收起」键**：由任务栏键盘图标（`muyu-touch-kbd.desktop` → `run-kbd`）经 unix socket `/run/user/1000/touch-kbd.sock` 发 `user-toggle` 切换显示/隐藏。
-- 修复的两个坑：Xlib 窗口对象重复包装导致 `x11_root_geom` 坐标错误 → 按键命中失败；手指静止时 evdev 不再产生事件 → 长按检测必须靠 `select` 超时轮询（0.1 s）。
-- `muyu-kbd-auto.py` 改为纯保活（只确保进程常驻并初始隐藏），不再按焦点自动弹/收，避免和任务栏手动开关打架。
+- **当前方案**：`start-plasma` 以 `kwin_wayland --drm --socket wayland-0 --xwayland --inputmethod /usr/bin/maliit-keyboard` 启动 KWin，Maliit（`maliit-keyboard 2.3.1`）作为 Wayland 系统输入法（text-input 协议）随输入框自动弹出。已预置 `en` 与 `zh-hans`（拼音）并关闭自动大写（`gsettings org.maliit.keyboard.maliit`）。
+- **不再启动 fcitx5**：fcitx5 的 Qt/GTK 输入法模块会让应用绕过 Wayland 输入法，Maliit 不会弹出；旧版“Maliit 在本环境不可用”的结论就是 fcitx 冲突造成的。
+- **任务栏切换**：键盘图标 `.desktop` 调用 `/usr/local/bin/run-kbd`：读 KWin `org.kde.KWin /VirtualKeyboard` 的 `visible`；显示时置 `active=false` 收起，隐藏时调用 `forceActivate` 弹出。
+- **旧自研键盘已停用**：`touch-kbd.py`（uinput 注入，v2 四行大按键）与 `muyu-kbd-auto.py` 不再由 `start-plasma` 拉起，文件仅作历史存档留在 `rootfs/`。`run-kbd` 也已从“连 `/run/user/1000/touch-kbd.sock`”改成 KWin D-Bus 版本。
+- **遗留问题**：点 `8` 出现两个 `8` 并非 Maliit 本身，而是触摸屏驱动触点碎片；已由内核补丁 **0042** 修复，见 §2.9。
 
 ### 2.4 电源管理、关屏、合盖与键盘背光
 
@@ -60,6 +56,7 @@
 - **合盖（霍尔）**：真实合盖触发 `EV_SW / SW_LID`（code=0，val=1 合盖 / 0 开盖）；合盖立即熄屏 + 调 KDE 锁屏（`runuser -u ygf -- qdbus ... Lock`，记录 `/tmp/pwrkey-lock.log`），期间忽略普通输入唤醒；开盖恢复亮度；
 - **键盘背光联动**：键盘背光是独立 LED 节点 `/sys/class/leds/nanosic::kbd_backlight`（0–100，默认 50），已纳入同一熄屏逻辑——**合盖 / 空闲熄屏 / 电源键熄屏时同时写 0**，唤醒恢复原值（屏幕默认 500、键盘 50）；
 - 设备树里另有 `switch-table-hall`（`SW_TABLET_MODE`，code=1，对应键盘 360° 反折），目前只记录日志不当作合盖，避免误判。
+- **息屏不是睡眠**：`pwrkey-daemon.py` 只写背光，从不触发 suspend/hibernate；另外当它检测到面板被其他组件关闭（如 KWin DPMS off）时也视为“已熄屏”，之后任何触摸/按键/电源键都会回写背光并清 latch，所以点屏幕即可亮屏、不必再按电源键（DPMS 关闭期间触摸屏驱动本身不会上报触摸事件，唤醒靠 pwrkey-daemon 重新点亮）。
 
 ### 2.5 开机强制密码锁屏与账号
 
@@ -89,19 +86,38 @@
 
 ### 2.8 仓库同步（2026-12-28）
 
-- 设备端最终文件（启动脚本、守护、启动器、udev/apt/pam/NM/dbus/udhcpc 配置及 `xiaomi_devauth`，共 53 个）已全部从平板拉取到 [`../rootfs/`](../rootfs/)，按真实路径镜像并附 `SHA256SUMS`；此前按行为重建的 `run-kbd`、`muyu-kbd-auto.py`、`muyu-lock-on-boot.py` 及旧版 `.desktop`/`pam.d/kde` 已替换为实机原版。
-- 未入库：WiFi 凭据（含明文 PSK）、`/lib/firmware/devauth.mbn` 等原厂固件、`/home/ygf/.config` 桌面配置（随 `images/ubuntu-muyu-rootfs.tar.gz` 提供）。
+- 设备端最终文件已从平板拉取到 [`../rootfs/`](../rootfs/)，按真实路径镜像并附 `SHA256SUMS`（现 **59 个文件**，校验全部通过）。
+- 第一轮（12-27/12-28 上午）同步 53 个基础文件；第二轮（12-28 晚，修完 Maliit 键盘与触摸屏后）按 SHA256 逐文件比对设备，刷新了 14 个已变化的文件：`sbin/muyu-init`、`usr/local/bin/{muyu-net,muyu-reboot-android-gui,muyu-timesync,pwrkey-daemon.py,run-kbd,touch-kbd.py}`、`usr/local/sbin/{muyu-audio-server,muyu-bt-start,muyu-kbd-auto.py,muyu-plasma-postsetup,muyu-power-action.sh,start-plasma,switch-desktop}`；并补入设备上存在但前轮漏收的 6 个文件：`usr/local/sbin/{muyu-wifi-watchdog.py,muyu-kde-power-service.py}`、`usr/local/bin/{run-phosh,weston-run}`、`usr/share/applications/{muyu-phosh.desktop,muyu-weston.desktop}`。
+- 未入库：WiFi 凭据/配置（含明文 PSK）、`/lib/firmware/devauth.mbn` 等原厂固件、`/home/ygf/.config` 桌面配置、二进制 `muyu-fprintd` / `switch-slot`、以及 62 MB 的 `boot_touchfix.img`（设备端 `/root/kernel-build/`，SHA256 见 §2.9）。
+
+### 2.9 触摸屏单次按压被拆成多次触点（屏幕键盘重复字符，内核补丁 0042）
+
+- **现象**：Maliit 屏幕键盘点 `8` 出 `88`；系统对话框/输入框偶发单字母双写；用屏幕键盘输 WiFi 密码 `<WiFi密码>` 实际变成 16 个 8，导致 `<家庭WiFi>` 一直认证失败（此时用 `nmcli device wifi connect "<家庭WiFi>" password "<WiFi密码>"` 直接连是成功的，说明 `ath12k/wcn7850` 驱动与密码都没问题）。
+- **证据**：`evtest /dev/input/event2`（Novatek NT36532 Touchscreen，X 0..3199 / Y 0..2135）显示单次按压被拆成 2~3 个触点周期：按下 `TRACKING_ID=0` → 约 16 ms 后 `TRACKING_ID=-1` → 约 8 ms 后新 `TRACKING_ID` 再按下；`/tmp/plasma.log` 同时出现 `TouchPointPressed without previous release event` 和多次 `sendCommitString "8"`。
+- **根因**：`drivers/input/touchscreen/novatek-nt36532-spi.c` 把“偶发 1~2 帧热图信号低于阈值”的空白帧直接当成抬手，释放全部触点。真实手指抬起之前只有一两帧抖动，而 Maliit 对每次按下提交一个字符。
+- **修复**：新增 `NVT_BLANK_HOLD = 2`，在 `struct nvt_ts_data` 保存上一帧有效触点（`last_pos[]`、`last_count`）与连续空白帧数 `blank_cnt`。有效帧保存并清零；空白帧在 `was_touching && blank_cnt < NVT_BLANK_HOLD` 时按上次触点重发并保持按下，连续空白超过 2 帧才真正释放（抬手只多等约 25 ms）。改后原地备份 `.bak-pretouchfix`，补丁正本 `kernel/patches/0042-Input-novatek-nt36532-spi-hold-contacts-across-brief-blank-frames.patch`。
+- **编译坑**：重启后平板 RTC 回到 1971 年，源码 mtime 看似“未来”，`make` 会直接跳过；先 `date -s "2026-12-28 06:12:00"`（连网时可用 `muyu-timesync`）并 `touch` 源文件后增量编译，得到 `7.4.0-muyu-slim #5 ... Mon Dec 28 06:12:07 CST 2026`。
+- **镜像**：`/root/kernel-build/boot_touchfix.img`，62,140,416 B，SHA256 `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68`；复用 `boot_kbd2.img` 前 4096 字节头（`header_size=1584` 不能动），只改 offset 8/12，已写入 `/dev/sde39`（`boot_b`）并回读校验。`boot_kbd2.img` 留作备份。重启后 `uname -a` 显示 `#5`，说明新内核已在 Slot B 生效。
+- **验证方法**：屏幕键盘依次点 `8` 只出现一个 `8`；`evtest /dev/input/event2` 中一次触摸只对应一个 tracking id；用屏幕键盘输密码能一次连上 `<家庭WiFi>`。
+
+### 2.10 HyperOS 侧与双系统切换（Slot A）
+
+- HyperOS 4.0.4.0 已用 **Magisk 31.1** root（`/data/adb/switch-slot` 仍可用）；旧的 **KernelSU Next** app/管理器已卸载，不要同时装两套 root。
+- 控制中心磁贴：`dualboot/muyu-linux-tile`（包名 `com.muyu.ubuntutile`，`versionCode` 4 / `versionName` 2.2）显示名已改为「切换Linux」，点击写入 misc 切到 Slot B 后重启进 Ubuntu；Ubuntu 侧用 `muyu-reboot-android-gui` / `boot-android` 切回 Slot A。Android 端若磁贴消失，可在控制中心编辑页重新添加「切换Linux」。
+- GitHub 仓库 `ygf-123/xiaomi-pad-7-pro-mainline-linux` 的 `dualboot/muyu-linux-tile/AndroidManifest.xml` 已同步该改名。
 
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| WiFi 自动连接 | ❌ | `wlan0` 为 unmanaged/未保存配置，重启后需手动连；维护依赖 USB NCM。后续可配 `wpa_supplicant.conf`/NetworkManager |
+| WiFi | ✅ 基本可用 | `ath12k/wcn7850` 正常，NetworkManager 管理 `wlp1s0`，`<家庭WiFi>` 已保存且 `autoconnect=yes`；本轮新内核重启后已自动连上（`<平板局域网IP>`）。此前连不上是屏幕键盘重复输入把密码打成 16 个 8（见 §2.9）。设备上的 `muyu-wifi-watchdog.py`（wpa_supplicant+udhcpc 兜底）当前未运行，留作备用 |
+| 触摸屏重复输入 | ✅ 已修复 | 内核补丁 0042（空白帧保持触点），`boot_touchfix.img` 已刷入 `/dev/sde39` 并重启生效（`uname -a` = `#5`）；见 §2.9 |
+| 原装磁吸键盘 / 手写笔 | ⚠️ 待复测 | 本轮未带键盘，0041 键盘驱动修复仍在镜像里；回去装上键盘后按 §5 验证键盘/触控板，手写笔同样待测 |
 | 合盖事件细分 | ⚠️ 部分 | 已确认保护壳/键盘盖合盖触发 `SW_LID`（code=0）；键盘 360° 反折触发 `SW_TABLET_MODE`（code=1）只记日志，未做平板模式逻辑 |
-| 休眠 / 休眠（hibernate） | ❌ 未启用 | 只有 suspend（`/sys/power/state mem`）入口；hibernate 需 swap 分区 + `boot_b` cmdline 加 `resume=` 并重建 boot 镜像，未验证；suspend 有耗电 |
+| 息屏 / 睡眠 / 休眠 | ⚠️ 仅息屏 | 当前“睡眠/息屏”都只是 60 秒空闲或按电源键后关背光（`pwrkey-daemon` 明确不触发 suspend），任意触摸/按键/电源键即亮屏；真正的系统 suspend（`/sys/power/state mem`）耗电且未稳定验证，hibernate 需 swap + `resume=` + 重建 boot 镜像，均未启用 |
 | 侧边指纹 | ⛔ 不碰 | 依赖 RPMB/安全芯片绑定，未经用户确认不改动指纹录入/TA，保留 HyperOS 兜底 |
-| 红外遥控 | ❌ 未适配 | 内核/DTS 原有 IR 补丁，但用户态未接；不影响日常 |
-| 屏幕键盘中文候选 | ⚠️ 基础可用 | 自研键盘通过 fcitx5 输出中文，但无候选词条 UI（需看 fcitx5 候选窗是否在键盘上方弹出） |
+| 红外遥控 | ⚠️/❌ 未验证 | 内核/DTS 原有 IR 补丁、用户态有 `muyu-ir`，但本轮未复测；不影响日常 |
+| 屏幕键盘 | ✅ 英数可用 / ⚠️ 中文 | 已改用 KWin `--inputmethod` + Maliit（`en`,`zh-hans` 拼音）；英数、退格等正常，拼音中文候选尚未充分验证（见 §2.3） |
 | `kscreen-doctor` 稳定性 | ⚠️ | 曾在 ygf 会话下出现 `malloc_consolidate()` 崩溃/需 `QT_QPA_PLATFORM=wayland`；设置里改缩放前先备份配置 |
 | 首次开机时间/时钟 | ⚠️ | PMIC RTC 不支持写时间，靠 `muyu-timesync` 保存时间戳 + NTP/代理 HTTP Date 对时；断网重启可能时间偏 |
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
@@ -127,8 +143,15 @@ cat /sys/class/leds/nanosic::kbd_backlight/brightness
 # 锁屏 / 桌面
 runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   qdbus org.kde.screensaver /ScreenSaver GetActive
-# 屏幕键盘
-python3 -c 'import socket;s=socket.socket(socket.AF_UNIX);s.connect("/run/user/1000/touch-kbd.sock");s.send(b"status");print(s.recv(64))'
+# 屏幕键盘（KWin + Maliit）：visible 应为 true/false，键盘图标点击即切换
+runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Get org.kde.kwin.VirtualKeyboard visible
+ps -eo args | grep -E '[m]aliit-keyboard|[k]win_wayland'
+# 触摸屏（0042 后一次按压应只有一个 tracking id 周期）
+evtest /dev/input/event2
+# WiFi
+nmcli -t -f NAME,TYPE,DEVICE,ACTIVE connection show --active
+hostname -I
 # 缩放
 runuser -u ygf -- env XDG_RUNTIME_DIR=/run/user/1000 QT_QPA_PLATFORM=wayland kscreen-doctor -j | grep -i scale
 # 电源/合盖日志
