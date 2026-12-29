@@ -16,7 +16,7 @@
 
 | 来源（code002-2） | 吸收内容 | 本仓库落点 |
 | --- | --- | --- |
-| `ubuntu-sheng/.github/workflows/validate.yml` | 用 CI 做 bash -n、Python 语法、shellcheck、关键文件存在性等静态检查，弥补手边环境不方便本地跑整套检查的问题 | `.github/workflows/validate.yml` + `ubuntu/tools/validate_repo.sh`（额外加上 rootfs SHA256 清单、内核补丁 `git apply --numstat`、磁贴 AndroidManifest、boot 模板头/重打包自检） |
+| `ubuntu-sheng/.github/workflows/validate.yml` | 用 CI 做 bash -n、Python 语法、shellcheck、关键文件存在性等静态检查，弥补手边环境不方便本地跑整套检查的问题 | `ubuntu/tools/validate_repo.sh`（本地/CI 通用，额外加上 rootfs SHA256 清单、内核补丁 `git apply --numstat`、磁贴 AndroidManifest、boot 模板头/重打包自检）；配套 Actions 模板放在 `ubuntu/tools/validate.yml.example`，因当前 gh OAuth token 没有 workflow scope，推送 `.github/workflows/*.yml` 会被 GitHub 拒绝，需 `gh auth refresh -h github.com -s workflow` 后复制到 `.github/workflows/validate.yml` 即可启用 |
 | `ubuntu-sheng/scripts/host/11-make-bootimg.sh` | 把 boot 镜像打包从一次性手工操作固化成脚本 | `ubuntu/tools/make_bootimg.py`：因我们的镜像是 **Android boot v4 头**（`header_size=1584`，4096 页对齐），AOSP `mkbootimg` 的 v0 参数不适用；改为复用 `boot_kbd2.img` 前 4096 字节头、仅更新 offset 8 的 `kernel_size`，并带 `--check` / `--self-test`（拆分再重打包与模板逐字节比对） |
 | `ubuntu-sheng/.github/workflows/rootfs.yml` | 参数、编排（YAML）、具体步骤（脚本）分离；`upload_artifacts` 合并测试/发布流程避免重复 workflow | 本仓库暂不重建 rootfs，只借鉴文档/脚本组织方式；后续若加打包流程按此拆分 |
 | `ubuntu-sheng/scripts/in-chroot/15-nosnap.sh` | Ubuntu 的 Release 通常没有 Archive 字段，用 `Pin: version *` 比依赖 release 匹配更稳 | `ubuntu/rootfs/etc/apt/preferences.d/no-snapd` 已从 `Pin: release *` 改为 `Pin: version *`（仍保留 `Pin-Priority: -1`，并纳入校验脚本第 7 项） |

@@ -34,7 +34,7 @@ ubuntu/
 ├── images/
 │   ├── boot_kbd2.img              # 最终 boot 镜像（修复后的键盘驱动 + 正确 boot 头）
 │   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04 根文件系统基线（刷机用）
-└── tools/                         # 刷机/备份/对时/迁移/打包/自检脚本（make_bootimg.py、validate_repo.sh 等）
+└── tools/                         # 刷机/备份/对时/迁移/打包/自检脚本（make_bootimg.py、validate_repo.sh、validate.yml.example）
 ```
 
 ## 重要产物

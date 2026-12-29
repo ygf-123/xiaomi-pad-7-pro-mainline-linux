@@ -1,0 +1,29 @@
+name: Validate
+
+# 静态校验工作流，思路参考 code002-2/ubuntu-sheng/.github/workflows/validate.yml。
+# 与参考仓库的差异：
+#   * 目标不是 SM8550(sheng) 的 Debian/Ubuntu rootfs 构建，而是 muyu(小米平板 7 Pro) 仓库；
+#     rootfs 是设备端拉回的 overlay，不在这里重建，只做逐字节 SHA256 校验与脚本语法检查；
+#   * 多了 kernel/patches 可解析性、双系统磁贴 AndroidManifest、make_bootimg 模板头/重打包自检。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Static Checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linters
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+
+      - name: Run ubuntu/tools/validate_repo.sh
+        run: bash ubuntu/tools/validate_repo.sh
