@@ -2,7 +2,7 @@
 76b2073c89f6fa68b51466391ea1b9a70a85247582c20096cbe5e8ecf85a11d7 *./etc/NetworkManager/conf.d/99-muyu-unmanaged.conf
 05aff918a058ba31673d0e7b1c23b25d4acc25613fe17854d1b7f627991c6d6a *./etc/apt/apt.conf.d/99proxy
 3f2ee55aa70ac1d7454b5e9a9dcaa8e9418fd9d901f4b04dd7a304c521ed31d8 *./etc/apt/detect-proxy.sh
-f1a48646b5fe19b6c683da1983caf6d795cfc010d606b25691bbdc73eae458bd *./etc/apt/preferences.d/no-snapd
+cc05cd883b254d948d2156428f075d8fd829eb03fcc36b6d7bf1cbf7f2d364ea *./etc/apt/preferences.d/no-snapd
 03690d90a074f084a503e62d8758a4c4ed187780a5843b6265b40c640fbe4cf7 *./etc/apt/sources.list.d/google-chrome.sources
 b27589087ceff3961a3dbbb27b688653afcb4ea34553ba802547d8f8b1eed982 *./etc/dbus-1/system.d/muyu-logind-bridge.conf
 e82ac74d04afdf5f0e5c736dd382456441e8463f44985a2f5f61cfec992d352c *./etc/muyu/default-desktop

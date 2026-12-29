@@ -8,7 +8,8 @@
   1. [`docs/STATUS.md`](docs/STATUS.md) — 目前修到什么程度、每个问题的根因与验证方法；
   2. [`docs/HANDOVER.md`](docs/HANDOVER.md) — 换一个 AI / 换一个人接手时的操作手册（连接、重启、编译、避坑）；
   3. [`kernel/README.md`](kernel/README.md) — 键盘驱动修复内容与内核镜像打包要点；
-  4. [`system/README.md`](system/README.md) — 用户态文件清单、设备路径映射与行为说明（实体在 [`rootfs/`](rootfs/)）。
+  4. [`system/README.md`](system/README.md) — 用户态文件清单、设备路径映射与行为说明（实体在 [`rootfs/`](rootfs/)）；
+  5. [`docs/REFERENCES.md`](docs/REFERENCES.md) — 参考 `code002-2`（sheng/SM8550）仓库后吸收了哪些工程做法、哪些不能照搬。
 
 ## 目录
 
@@ -16,7 +17,8 @@
 ubuntu/
 ├── docs/
 │   ├── STATUS.md                  # 当前修复状况全景（含已解决/未解决/验证命令）
-│   └── HANDOVER.md                # 交接手册：连接/调试/重建/禁忌
+│   ├── HANDOVER.md                # 交接手册：连接/调试/重建/禁忌
+│   └── REFERENCES.md              # 参考 code002-2/sheng 仓库的调研与吸收记录
 ├── kernel/
 │   ├── hid-nanosic-wn8030.c       # 修好的原装磁吸键盘/触控板驱动源码（最终版）
 │   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
@@ -32,7 +34,7 @@ ubuntu/
 ├── images/
 │   ├── boot_kbd2.img              # 最终 boot 镜像（修复后的键盘驱动 + 正确 boot 头）
 │   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04 根文件系统基线（刷机用）
-└── tools/                         # 刷机/备份/对时/迁移辅助脚本（含 Windows 端 apt 代理）
+└── tools/                         # 刷机/备份/对时/迁移/打包/自检脚本（make_bootimg.py、validate_repo.sh 等）
 ```
 
 ## 重要产物
@@ -54,6 +56,6 @@ ubuntu/
 - WiFi：**驱动正常**（`ath12k/wcn7850`）。NetworkManager 已保存 `<家庭WiFi>`（autoconnect=yes）并实测拿到 IP；之前“密码 <WiFi密码> 连不上”是屏幕键盘重复输入把密码打成了 16 个 8，不是网卡问题。
 - 息屏/唤醒：空闲 60 秒或电源键熄屏（`pwrkey-daemon.py`，背光写 0，**不进入 suspend/休眠**）；DPMS 关闭期间触摸屏无上报，现由 `pwrkey-daemon` 检测到面板被关后把触摸/按键都当作唤醒源，点屏或按电源键均可亮屏。
 - 账号与安全：普通用户 `ygf`（密码已脱敏，sudo 可用）运行桌面，开机强制密码锁屏，PAM 禁空密码；root 密码同为设备本地设置。
-- 软件源：`sudo apt update && sudo apt upgrade` 可用（依赖电脑端 `tools/apt_proxy2.py` 3129 代理），Chrome 官方源已配置，snapd 被 pin -1 屏蔽。
+- 软件源：`sudo apt update && sudo apt upgrade` 可用（依赖电脑端 `tools/apt_proxy2.py` 3129 代理），Chrome 官方源已配置，snapd 被 pin -1 屏蔽；2026-12-29 参考 code002-2 的 `15-nosnap.sh` 把仓库里的 `/etc/apt/preferences.d/no-snapd` 改成了更稳的 `Pin: version *`（已计入 `SHA256SUMS`，平板端文件待下次进入 Ubuntu 时覆盖同步）。
 - 双系统切换：HyperOS 侧用 Magisk 31.1 root（`/data/adb/switch-slot`），控制中心磁贴包名 `com.muyu.ubuntutile` 显示名已改为「切换Linux」（见 `dualboot/muyu-linux-tile/AndroidManifest.xml`）；旧 KernelSU Next app 已卸载。
 - 未完成/待办：原装键盘回装复测、手写笔、WiFi 重启自动重连验证、红外、指纹（RPMB 风险，不碰）、休眠（需 swap + resume 参数）、长期稳定性验证。
