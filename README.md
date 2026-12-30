@@ -23,7 +23,7 @@
 | 维护通道 | USB NCM：平板 `172.16.42.1`，SSH 22（root/ygf）；串口 `/dev/ttyGS0`（Windows COM3，115200） |
 | 账号（测试机） | `ygf` / root 密码不在仓库公开（仅限受信任环境，长期使用请改） |
 
-> 设备端最新 boot 镜像 `boot_stable_21.img`（62,205,952 B，SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`）保留在平板 `/root/kernel-build/`；仓库 `ubuntu/images/` 里的 `boot_kbd2.img` 是含 0041 键盘修复、不含 0042 的旧版备份。
+> 当前刷入的 boot 镜像 `boot_stable_21.img`（62,205,952 B，SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`）已收录在仓库 `ubuntu/images/`（同时保留于平板 `/root/kernel-build/`）；`boot_kbd2.img` 是含 0041 键盘修复、不含 0042 的旧版备份。
 
 ---
 
@@ -99,6 +99,7 @@
 │   │   └── SHA256SUMS                # 与设备一致的校验值
 │   ├── system/README.md              # overlay 文件清单、设备路径对照与行为说明
 │   ├── images/
+│   │   ├── boot_stable_21.img        # 当前 boot_b 镜像（#21，含 0042/0043/0044）
 │   │   ├── boot_kbd2.img             # 旧版 boot 镜像（含 0041 键盘修复，不含 0042，作备份）
 │   │   └── ubuntu-muyu-rootfs.tar.gz # Ubuntu 24.04.5 base + 适配脚本的根文件系统 tar
 │   └── tools/                        # 刷机/备份/迁移脚本；validate_repo.sh 静态自检、make_bootimg.py boot 打包

@@ -54,7 +54,7 @@ sync; echo b > /proc/sysrq-trigger    # 可靠重启（systemd 下 /sbin/reboot 
 | `/etc/muyu/no-boot-lock` | 临时关闭开机锁屏（调试） | 运行期开关，非持久文件 |
 | 其余 40 余个辅助脚本与 `/etc` 配置 | 网络/蓝牙/音频/红外/启动器/udev/apt/pam | `ubuntu/rootfs/`（完整对照见 `system/README.md`） |
 | `/root/kernel-build/linux-7.4/` | 内核源码树（已打 0001–0042、0043 触摸唤醒/低功耗、0044 `hci_qca` 超时不中止睡眠补丁） | `kernel/patches/`（0043、0044 与 #21 实机源码逐字节一致，`git apply --check` 通过） |
-| `/root/kernel-build/boot_stable_21.img` | **当前刷入**的 boot 镜像（`7.4.0-muyu-slim #21`，含 0042/0043/0044，SHA256 `99e0446b…e5867`，62,205,952 B，未入库）；`boot_touchfix.img`（`#5`）留作回滚 | 镜像已刷入 `boot_b=/dev/sde39` 并回读 sha256 一致 |
+| `/root/kernel-build/boot_stable_21.img` | **当前刷入**的 boot 镜像（`7.4.0-muyu-slim #21`，含 0042/0043/0044，SHA256 `99e0446b…e5867`，62,205,952 B）；`boot_touchfix.img`（`#5`）留作回滚 | 镜像已刷入 `boot_b=/dev/sde39` 并回读 sha256 一致；仓库 `images/boot_stable_21.img` |
 | `/root/kernel-build/boot_kbd2.img` | 上一版 boot 镜像（含 0041、无 0042，作回退备份） | `images/boot_kbd2.img` |
 
 ## 4. 重编内核 / 重打 boot 镜像（重要）

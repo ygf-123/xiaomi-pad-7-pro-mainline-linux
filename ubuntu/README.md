@@ -31,6 +31,7 @@ ubuntu/
 │   └── SHA256SUMS                 # 108 项校验值（与设备一致）
 ├── system/README.md               # overlay 文件清单、设备路径对照与行为说明
 ├── images/
+│   ├── boot_stable_21.img         # 当前 boot_b 镜像（#21，含 0042/0043/0044）
 │   ├── boot_kbd2.img              # 旧版 boot 镜像（含 0041 键盘修复，不含 0042，作备份）
 │   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04.5 根文件系统基线（12-28 导出，刷机用）
 └── tools/                         # 刷机/备份/对时/迁移辅助脚本
@@ -40,7 +41,7 @@ ubuntu/
 
 | 文件 | 说明 | SHA256 |
 | --- | --- | --- |
-| `boot_stable_21.img`（设备端 `/root/kernel-build/`，未入库） | 当前 `boot_b` 内核 `7.4.0-muyu-slim #21`（含 0042/0043/0044，62,205,952 B） | `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867` |
+| `images/boot_stable_21.img`（设备端 `/root/kernel-build/` 同款） | 当前 `boot_b` 内核 `7.4.0-muyu-slim #21`（含 0042/0043/0044，62,205,952 B） | `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867` |
 | `boot_touchfix.img`（设备端 `/root/kernel-build/`，回滚备份） | 内核 `#5`（含 0042，不含 0043/0044，62,140,416 B） | `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68` |
 | `images/boot_kbd2.img` | 12-27 内核（含 0041 键盘修复，不含 0042，62,140,416 B） | `fc879058336a1efcd64cdf11435246df5f76707a29aceffb5213897afdca25bd` |
 | `../kernel/patches/0042-*.patch` | 触摸屏防抖（空白帧保持触点） | `b7795ebce52eeea213d3aaf1c59fcfe2ffb68dda3d07a5e94319e99f64e0b384` |

@@ -23,7 +23,7 @@
 | Maintenance link | USB NCM `172.16.42.1` (SSH 22), serial `/dev/ttyGS0` (Windows COM3, 115200) |
 | Test account | `ygf` / root password <REDACTED> (trusted environments only; change it for daily use) |
 
-> The latest boot image `boot_stable_21.img` (62,205,952 B, SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`) lives on the tablet at `/root/kernel-build/`. `ubuntu/images/boot_kbd2.img` is the older backup (includes 0041 keyboard fix, without 0042).
+> The currently flashed boot image `boot_stable_21.img` (62,205,952 B, SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`) is now included in `ubuntu/images/` (also kept on the tablet at `/root/kernel-build/`). `boot_kbd2.img` is the older backup (includes 0041 keyboard fix, without 0042).
 
 ---
 
@@ -92,6 +92,7 @@
 │   ├── rootfs/                       # Device rootfs overlay (real paths, 108 files, SHA256SUMS)
 │   ├── system/README.md              # Overlay file list and behavior
 │   ├── images/
+│   │   ├── boot_stable_21.img        # Current boot_b image (#21, includes 0042/0043/0044)
 │   │   ├── boot_kbd2.img             # Older boot image (0041 keyboard fix, no 0042)
 │   │   └── ubuntu-muyu-rootfs.tar.gz # Ubuntu 24.04.5 base + adaptation scripts
 │   └── tools/                        # Flash/backup/migration scripts; validate_repo.sh self-check, make_bootimg.py boot packer
