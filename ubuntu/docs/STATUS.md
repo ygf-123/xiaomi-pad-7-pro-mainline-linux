@@ -27,7 +27,7 @@
   - 遍历 68B 聚合帧所有子包：`0x05` 键盘 9B、`0x06` Consumer 3B、`0x19` 触控板 21B、`0x22/0x23` vendor、`0x24/0x26` 变长尾部；
   - vendor 子包进 16 格环形队列由 workqueue 处理，IRQ 不再阻塞；
   - 新增 66B 写命令统一入口 `wn8030_write66()` + `w_mutex` 串行化；
-  - 主动初始化：`0x25` 电源、`0x52` 写 BT MAC（`<键盘MAC>`）、`0xa1` MCU 状态、`0x01` 版本、`0x21/0x23` 触控板/背光，12 s 周期保活；
+  - 主动初始化：`0x25` 电源、`0x52` 写 BT MAC（键盘 MAC 不在仓库公开）、`0xa1` MCU 状态、`0x01` 版本、`0x21/0x23` 触控板/背光，12 s 周期保活；
   - MiAuth：`0x31` → chooseKey/getChallenge → 回 Step3 → 唤醒 `/dev/nanosic_auth` 读方取离线 token → 独立 work 发 Step5（3 s 超时），token 由 `/usr/local/bin/xiaomi_devauth`（`devauth.mbn` 离线计算）提供；
   - 清理刷屏日志（`vendor type`、`kb key` 降为 `dev_dbg`，全零尾包静默退出）。
 - **验证**：认证日志 `xm_auth_s3t1 ret=0` → `sent auth step5 token, ret=0`；键盘状态从 `0x43` 变 `0x23`（`b18=0x00`，原厂 `parseKeyboardStatus` 正常连接判定）；`Xiaomi Keyboard`（15D9:00A3）与 `Xiaomi Touchpad`（15D9:00A1，hid-multitouch）注册成功并有真实按键/多点轨迹事件。
@@ -60,14 +60,14 @@
 
 ### 2.5 开机强制密码锁屏与账号
 
-- 新增用户 `ygf`（uid 1000，密码已脱敏，组：`sudo,adm,cdrom,dip,plugdev,audio,video,input,render,netdev`）；root 密码同为设备本地设置。
+- 新增用户 `ygf`（uid 1000，密码见设备本地设置，组：`sudo,adm,cdrom,dip,plugdev,audio,video,input,render,netdev`）；root 密码同为设备本地设置。
 - 桌面会话整体从 root 迁移到 `ygf`（`/home/ygf`，`/run/user/1000`，会话总线 `unix:path=/run/user/1000/bus`）：
   - `/usr/local/bin/start-desktop` → `runuser -u ygf -- /usr/local/sbin/switch-desktop`；
   - 根因：`kwin_wayland` 需要 DRM master，而 `/dev/dri/card0` root:root 600；最终由 root 运行的 `/usr/local/sbin/muyu-logind-bridge.py` 实现 logind `Session.TakeDevice`，把 `/dev/dri/card0` fd 交给 KWin（`libseat`/`seatd` 路线试过不行）；
   - udev 规则 `99-muyu-drm.rules`（card0/renderD128 → group video 660）、`99-muyu-uinput.rules`（uinput 0666）、`/dev/input/event*` 归 `input` 组 660；
   - `Xwayland` 显示号不固定（出现过 `:2`），`start-plasma`、`run-kbd`、`muyu-kbd-auto.py` 均已改为动态读取 `/tmp/.X11-unix/X*` 最大编号。
 - 开机锁屏：`muyu-lock-on-boot.py` 在 plasmashell 起来后轮询 `org.kde.screensaver /ScreenSaver GetActive`，调 `Lock()` 并二次确认 `true`（120 s 窗口）；日志 `/tmp/muyu-lock-on-boot.log`（成功打印 `boot lock OK`）。调试开关：`/etc/muyu/no-boot-lock`（正常使用不要创建）。
-- `/etc/pam.d/common-auth` 去掉 `pam_unix.so nullok`，`/etc/pam.d/kde` 引入 common-*，保证锁屏/解锁必须输密码（已脱敏）。曾用 uinput 虚拟键盘验证 输入密码+回车可解锁。
+- `/etc/pam.d/common-auth` 去掉 `pam_unix.so nullok`，`/etc/pam.d/kde` 引入 common-*，保证锁屏/解锁必须输密码。曾用 uinput 虚拟键盘验证输入密码+回车可解锁。
 
 ### 2.6 桌面体验
 
@@ -92,13 +92,13 @@
 
 ### 2.9 触摸屏单次按压被拆成多次触点（屏幕键盘重复字符，内核补丁 0042）
 
-- **现象**：Maliit 屏幕键盘点 `8` 出 `88`；系统对话框/输入框偶发单字母双写；用屏幕键盘输 WiFi 密码 `<WiFi密码>` 实际变成 16 个 8，导致 `<家庭WiFi>` 一直认证失败（此时用 `nmcli device wifi connect "<家庭WiFi>" password "<WiFi密码>"` 直接连是成功的，说明 `ath12k/wcn7850` 驱动与密码都没问题）。
+- **现象**：Maliit 屏幕键盘点 `8` 出 `88`；系统对话框/输入框偶发单字母双写；用屏幕键盘输 WiFi 密码实际变成 16 个 8，导致家庭 WiFi 一直认证失败（此时用 `nmcli device wifi connect "<SSID>" password "<密码>"` 直接连是成功的，说明 `ath12k/wcn7850` 驱动与密码都没问题）。
 - **证据**：`evtest /dev/input/event2`（Novatek NT36532 Touchscreen，X 0..3199 / Y 0..2135）显示单次按压被拆成 2~3 个触点周期：按下 `TRACKING_ID=0` → 约 16 ms 后 `TRACKING_ID=-1` → 约 8 ms 后新 `TRACKING_ID` 再按下；`/tmp/plasma.log` 同时出现 `TouchPointPressed without previous release event` 和多次 `sendCommitString "8"`。
 - **根因**：`drivers/input/touchscreen/novatek-nt36532-spi.c` 把“偶发 1~2 帧热图信号低于阈值”的空白帧直接当成抬手，释放全部触点。真实手指抬起之前只有一两帧抖动，而 Maliit 对每次按下提交一个字符。
 - **修复**：新增 `NVT_BLANK_HOLD = 2`，在 `struct nvt_ts_data` 保存上一帧有效触点（`last_pos[]`、`last_count`）与连续空白帧数 `blank_cnt`。有效帧保存并清零；空白帧在 `was_touching && blank_cnt < NVT_BLANK_HOLD` 时按上次触点重发并保持按下，连续空白超过 2 帧才真正释放（抬手只多等约 25 ms）。改后原地备份 `.bak-pretouchfix`，补丁正本 `kernel/patches/0042-Input-novatek-nt36532-spi-hold-contacts-across-brief-blank-frames.patch`。
 - **编译坑**：重启后平板 RTC 回到 1971 年，源码 mtime 看似“未来”，`make` 会直接跳过；先 `date -s "2026-12-28 06:12:00"`（连网时可用 `muyu-timesync`）并 `touch` 源文件后增量编译，得到 `7.4.0-muyu-slim #5 ... Mon Dec 28 06:12:07 CST 2026`。
 - **镜像**：`/root/kernel-build/boot_touchfix.img`，62,140,416 B，SHA256 `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68`；复用 `boot_kbd2.img` 前 4096 字节头（`header_size=1584` 不能动），只改 offset 8/12，已写入 `/dev/sde39`（`boot_b`）并回读校验。`boot_kbd2.img` 留作备份。重启后 `uname -a` 显示 `#5`，说明新内核已在 Slot B 生效。
-- **验证方法**：屏幕键盘依次点 `8` 只出现一个 `8`；`evtest /dev/input/event2` 中一次触摸只对应一个 tracking id；用屏幕键盘输密码能一次连上 `<家庭WiFi>`。
+- **验证方法**：屏幕键盘依次点 `8` 只出现一个 `8`；`evtest /dev/input/event2` 中一次触摸只对应一个 tracking id；用屏幕键盘输密码能一次连上已保存的 WiFi。
 
 ### 2.10 HyperOS 侧与双系统切换（Slot A）
 
@@ -181,7 +181,7 @@
 
 - **反充误关 bug**：`muyu-pen-charger-lite.py` 把系统上报的 `pen_soc=255`（电量未知/未读到）直接写进状态并参与 `pen_soc >= 100` 判断，吸附 15 秒后误判「100% 充满」写 `reverse_chg_mode=0` 关掉 Qi TX，导致笔吸上了却没充起来、也没电发 BLE 广播。修复：仅 `0 <= pen_soc <= 100` 视为有效电量，否则置 `-1`，且 100% 切断条件限 `0 <= pen_soc <= 100`（备份 `.bak-20261230-soc255`）。修复后实测吸附：`reverse_chg_mode=1`、`pen_soc=98~100`、`tx_vout=6283mV`、`tx_iout=243mA`（约 1.5W），取下/吸附边沿正常。
 - **吸附自动连接守护**：新增 `/usr/local/bin/muyu-pen-auto-connect.py` + `muyu-pen-auto-connect.service`（enabled）。监听 `pen_hall3` 的 1→0 吸附边沿与 `pen_place_err` 归零边沿：若已有 `/etc/muyu/pen_mac` 则立即 `systemctl restart focus-pen-ble.service` 重建 L2CAP ATT 压感/侧键连接；若没有 MAC 则启动 20s BLE LE 扫描，按名称（含 `Xiaomi Focus Pen`/`P81c`/`小米焦点`/`触控笔` 等）发现笔并写入 `/etc/muyu/pen_mac` 后重启桥。取下时刻意保持 BLE 连接，保证拿起即写。写 `/run/muyu-pen-connect-now` 可手动触发一次扫描。`focus_pen_ble.py` 同步扩充中文名称匹配（备份 `.bak-20261230-autoconnect`）。
-- **已闭环（MAC 已取得）**：Linux 侧主动 BLE 扫描收不到广播，但 Android/HyperOS 侧有现成配对记录：`adb shell "su -c 'grep -i -A8 \"Focus\" /data/misc/bluedroid/bt_config.conf'"` 得到 `[<笔MAC>]`（`Name = Xiaomi Focus Pen`，`DevType=2` LE），已写入 `/etc/muyu/pen_mac` 并同步进仓库 rootfs（SHA256SUMS 已加）。实测：`focus-pen-ble` 启动后 `bluetoothctl info` 显示 `Connected: yes`，日志 `connected to <笔MAC> (native L2CAP ATT)`；`bluetoothctl disconnect` 后触发 `/run/muyu-pen-connect-now`，auto-connect 日志 `manual: reconnect saved MAC <笔MAC>`，2 秒内恢复连接，`pen_ble_state` 写入 `0 0 0` 空闲状态。笔尖压感/侧键真实数值仍需用户实际书写/按键复测。
+- **已闭环（MAC 已取得）**：Linux 侧主动 BLE 扫描收不到广播，但 Android/HyperOS 侧有现成配对记录：`adb shell "su -c 'grep -i -A8 \"Focus\" /data/misc/bluedroid/bt_config.conf'"` 得到笔的 BLE MAC（`Name = Xiaomi Focus Pen`，`DevType=2` LE），已写入设备本地 `/etc/muyu/pen_mac`（不入库，SHA256SUMS 不含该文件）。实测：`focus-pen-ble` 启动后 `bluetoothctl info` 显示 `Connected: yes`，日志 `connected to <笔MAC> (native L2CAP ATT)`；`bluetoothctl disconnect` 后触发 `/run/muyu-pen-connect-now`，auto-connect 日志 `manual: reconnect saved MAC <笔MAC>`，2 秒内恢复连接，`pen_ble_state` 写入 `0 0 0` 空闲状态。笔尖压感/侧键真实数值仍需用户实际书写/按键复测。
 - **安卓侧参考**：`adb shell dumpsys bluetooth_manager` 里地址被脱敏为 `XX:XX:XX:XX:5E:74`，完整 MAC 需 root 读 `/data/misc/bluedroid/bt_config.conf`（HyperOS 17，Magisk `su` 可用）。切系统：`adb reboot bootloader` → `fastboot set_active b` → `fastboot reboot` 约 30s 回 Linux（SSH 172.16.42.1）。
 
 ## 2.19 焦点笔吸附弹窗 + 隐藏托盘电量图标（2026-12-30）
@@ -214,7 +214,7 @@
   - **踩坑**：① QML 属性不能大写开头，需给委托改用小写角色；② `AbstractItem.qml` 原第 18-19 行 `hiddenTasks.cellHeight` 在 main.qml 作用域未定义（隐藏区才会定义），改用 `root.hiddenLayout` 并判空；③ tabletMode 下 autoSize 的 `itemSize` 原依赖 `root.width`，而 `root.width` 又来自 `mainLayout.implicitWidth`→`cellWidth`→`itemSize`，初始化宽度 0 时会把托盘锁成小圆点（偶发），改为只用面板厚度 `gridThickness / rowsOrColumns` 计算后稳定；④ `beginTrayDrag` 原用 `item.isActive`（AbstractItem 无此属性）导致 mode 恒为 hidden，改为 `item.inVisibleLayout ? "visible" : "hidden"`。
 - **验证（uinput 虚拟指针 `/dev/uinput`，物理坐标=逻辑×2.4）**：托盘内把音量拖到最左 → JSON `shown` 更新且面板顺序变化；把 WiFi 向上拖出面板 → 进 `hidden` 且面板消失；点 `^` 打开隐藏弹窗把「网络」拖出弹窗 → 回到 `shown` 末尾、弹窗自动收起；`http://127.0.0.1:38765/order` 返回 200；重启 plasmashell 后顺序保持（连续重启 3 次图标尺寸稳定）。最终用户可见顺序恢复 `电池 → 蓝牙 → WiFi → 音量`，隐藏区 `通知 / 小米焦点笔 / 显示器配置`。
 - **显示桌面移到最右**：`/home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc` 面板 `AppletOrder=3;4;5;7;8`（原 `3;4;8;5;7`），即 kickoff、icontasks、systemtray、digitalclock、showdesktop；该文件已同步回仓库。
-- **同步**：`SHA256SUMS` 108 项校验通过（含全部 tray-dnd 文件、`muyu-tray-dnd.sh`、`muyu-tray-order.py`、`start-plasma`、`pwrkey-daemon.py`、appletsrc）。
+- **同步**：`SHA256SUMS` 107 项校验通过（设备本地 `pen_mac` 不入库）（含全部 tray-dnd 文件、`muyu-tray-dnd.sh`、`muyu-tray-order.py`、`start-plasma`、`pwrkey-daemon.py`、appletsrc）。
 
 ## 2.22 睡眠锁屏竞态修复：唤醒后「桌面点不动 / 触摸失效」（2026-12-30 22:40）
 
@@ -247,9 +247,9 @@
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| WiFi | ✅ 基本可用 | `ath12k/wcn7850` 正常，NetworkManager 管理 `wlp1s0`，`<家庭WiFi>` 已保存且 `autoconnect=yes`；本轮新内核重启后已自动连上（`<平板局域网IP>`）。此前连不上是屏幕键盘重复输入把密码打成 16 个 8（见 §2.9）。设备上的 `muyu-wifi-watchdog.py`（wpa_supplicant+udhcpc 兜底）当前未运行，留作备用 |
+| WiFi | ✅ 基本可用 | `ath12k/wcn7850` 正常，NetworkManager 管理 `wlp1s0`，家庭 WiFi 已保存且 `autoconnect=yes`；本轮新内核重启后已自动连上（SSID 与局域网 IP 不在仓库公开）。此前连不上是屏幕键盘重复输入把密码打成 16 个 8（见 §2.9）。设备上的 `muyu-wifi-watchdog.py`（wpa_supplicant+udhcpc 兜底）当前未运行，留作备用 |
 | 触摸屏重复输入 | ✅ 已修复 | 内核补丁 0042（空白帧保持触点），`boot_touchfix.img` 已刷入 `/dev/sde39` 并重启生效（`uname -a` = `#5`）；见 §2.9 |
-| 原装磁吸键盘 / 手写笔 | ✅ 吸附充电 + 自动连接 + 弹窗/托盘已闭环 | 键盘 0041 修复仍在镜像里，待带键盘复测；焦点笔磁吸检测与 Qi 反充已实测正常（§2.18），笔 MAC `<笔MAC>` 已从安卓配对记录取得并写入 `/etc/muyu/pen_mac`，实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT；吸附弹窗 + 隐藏托盘电量图标见 §2.19；笔尖压感/侧键数值待用户实际书写复测 |
+| 原装磁吸键盘 / 手写笔 | ✅ 吸附充电 + 自动连接 + 弹窗/托盘已闭环 | 键盘 0041 修复仍在镜像里，待带键盘复测；焦点笔磁吸检测与 Qi 反充已实测正常（§2.18），笔的 BLE MAC 已从安卓配对记录取得并写入设备本地 `/etc/muyu/pen_mac`（不入库），实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT；吸附弹窗 + 隐藏托盘电量图标见 §2.19；笔尖压感/侧键数值待用户实际书写复测 |
 | 合盖事件细分 | ⚠️ 部分 | 已确认保护壳/键盘盖合盖触发 `SW_LID`（code=0）；键盘 360° 反折触发 `SW_TABLET_MODE`（code=1）只记日志，未做平板模式逻辑 |
 | 息屏 / 睡眠 / 休眠 | ✅ 分级睡眠（摸屏即亮 + 久置真睡，时长/锁屏可设置，唤醒亮屏并锁屏） | `pwrkey-daemon` 空闲 60s/合盖只写背光（`brightness=0`），摸屏/按键即亮；持续黑屏达到 `~/.config/muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟，0=不自动睡眠）后自动 `systemctl suspend` 进真 `s2idle`（按电源键唤醒），睡前按 `lock_on_suspend` 调 KDE 锁屏并确认 `GetActive=true`、真实 `kscreenlocker_greet` 进程已启动且 `loginctl` `LockedHint=yes` 后再 settle 3s 才挂起（§2.22），调会话总线用 `setpriv` 而非 `runuser`（§2.23：否则新建 logind 会话会让 KWin 丢 DRM master，唤醒后黑屏/点不动）、保存亮度供唤醒恢复（§2.20/§2.22）；设置入口为应用菜单「睡眠设置」（`muyu-power-settings.py`）。开始菜单睡眠与 `systemctl suspend` 同样走真 `s2idle`；睡眠前后由 `muyu-sleep-hooks.sh`/`muyu-resume.service` 保护蓝牙/笔桥/USB 网络。hibernate 未启用 |
 | 侧边指纹 | ⛔ 不碰 | GitHub 已有 `yym108`（`userspace/muyu-fprintd`）与 `zeroHYH`（`device/fingerprint/`）两套同型号实现，均需访问 UFS RPMB / KeyMint 签发 Gatekeeper HAT；`zeroHYH` 实测会致 Slot A HyperOS 报 `-33 (KM_ERROR_INVALID_KEY_BLOB)` 无法解密 `/data`，且两系统指纹互斥、无法共存。保留 HyperOS 兜底，不做指纹 |
@@ -263,7 +263,7 @@
 
 1. **绝不写 `/dev/sde11`（`boot_a`）、不改分区表/GPT、不动 Slot A 内容**；万一 Slot B 引导失败，fastboot `--set-active=b` 可切回，极端情况可 `fastboot boot` 一个可用镜像。
 2. **不碰 RPMB、不尝试指纹录入/TA 写操作**，避免不可逆改动安全分区。
-3. 当前 SSH 允许 `root`/`ygf` 密码登录且密码已脱敏（弱口令）；仅建议在受信任 USB NCM 或家庭内网使用，长期使用请改密码或禁用密码登录只留密钥。
+3. 当前 SSH 允许 `root`/`ygf` 密码登录，默认口令较弱（仓库不公开，建议立即改用强密码）；仅建议在受信任 USB NCM 或家庭内网使用，长期使用请改密码或禁用密码登录只留密钥。
 4. 根文件系统里的 `/sbin/muyu-init`、`/usr/local/sbin/*` 是启动关键路径，改前先 `cp -a x x.bak-时间`，改后用 `bash -n`/`python3 -m py_compile` 校验再重启。
 
 ## 5. 快速自检命令（SSH 到平板 root）

@@ -30,7 +30,7 @@ cat > "$ROOT/etc/hosts" <<'HOSTS'
 127.0.0.1 muyu-linux
 HOSTS
 
-# Root password: CHANGEME
+# Root password: 占位符 CHANGEME，刷机/首次启动后请立即 passwd root 改成强密码
 chroot "$ROOT" bash -c 'echo "root:CHANGEME" | chpasswd'
 
 # SSH config for USB-NCM (172.16.42.1)

@@ -24,7 +24,7 @@ cp hid-nanosic-wn8030.c drivers/hid/hid-nanosic-wn8030.c
    - 帧头判定由 `buf[0] == 0x57` 改为 `(buf[0] & 0x7f) == 0x57`，`buf[2] == 0` 或全零尾包直接跳过。
 2. **vendor 包队列化**：16 格环形队列 + workqueue，IRQ 上下文不再阻塞等待 MCU。
 3. **统一写命令**：`wn8030_write66()` 走 `regmap_bulk_write(..., 0x5c, buf, 66)`，`w_mutex` 串行化。
-4. **主动初始化**（探测/唤醒后）：`0x25` 电源、`0x52` 写 BT MAC（`<键盘MAC>`）、`0xa1` 读 MCU 状态、`0x01` 查版本、`0x21/0x23` 触控板/背光，外加 12 秒周期保活。
+4. **主动初始化**（探测/唤醒后）：`0x25` 电源、`0x52` 写 BT MAC（键盘 MAC 不在仓库公开）、`0xa1` 读 MCU 状态、`0x01` 查版本、`0x21/0x23` 触控板/背光，外加 12 秒周期保活。
 5. **MiAuth AfterU 状态机**（`handle_vendor()` 按 `p[4]` 分发）：
    - `0xa2` 状态上报；`0x31` Init 响应 → 发 Step3；`0x32` Step3 响应；`0x24` 认证请求 → 触发 token 工作
    - 独立 `auth_token_work`：唤醒 `/dev/nanosic_auth` 的读方（用户态 `/usr/local/bin/xiaomi_devauth` 用 `devauth.mbn` 离线算 token），收到后写 Step5，3 秒超时
@@ -56,7 +56,7 @@ cp hid-nanosic-wn8030.c drivers/hid/hid-nanosic-wn8030.c
 
 - **补丁正本**：仓库根 `kernel/patches/0042-Input-novatek-nt36532-spi-hold-contacts-across-brief-blank-frames.patch`
   （对应主线 `drivers/input/touchscreen/novatek-nt36532-spi.c`，基于 0001–0041 之后的状态，SHA256 `b7795ebce52eeea213d3aaf1c59fcfe2ffb68dda3d07a5e94319e99f64e0b384`，`git apply` 可干净应用）。
-- **现象**：Ubuntu 桌面弹出 Maliit 屏幕键盘后，点一下 `8` 会打出 `88`；输 WiFi 密码 `<WiFi密码>` 实际提交成 16 个 `8`，导致密码错误连不上。输入框里也偶发单字母重复。
+- **现象**：Ubuntu 桌面弹出 Maliit 屏幕键盘后，点一下 `8` 会打出 `88`；输 WiFi 密码实际提交成 16 个 `8`，导致密码错误连不上。输入框里也偶发单字母重复。
 - **根因**：`evtest /dev/input/event2`（Novatek NT36532 Touchscreen）显示一次物理按压被上报成 2~3 个独立触点周期：
   `ABS_MT_TRACKING_ID=0` 按下 → 约 16 ms 后 `TRACKING_ID=-1` 松开 → 约 8 ms 后新 `TRACKING_ID` 再次按下。
   原因是热图解析偶发 1~2 帧信号低于检测阈值（`max_pos < 80` 或没有超过 `NVT_TOUCH_THRESH` 的局部极大值），旧驱动每帧空白都立即释放触点，下一帧又新建 tracking id。Maliit 对每次按下提交一个字符，于是出现重复。同时 KWin 日志可见 `TouchPointPressed without previous release event`。

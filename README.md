@@ -21,7 +21,7 @@
 | 根文件系统 | `/dev/sda33`，GPT `PARTNAME=linux`，ext4，约 220 GiB |
 | 切换方式 | HyperOS 控制中心磁贴「切换Linux」（`com.muyu.ubuntutile`）→ 重启进 Ubuntu；Ubuntu 桌面「切换回 Android」→ 重启回 HyperOS |
 | 维护通道 | USB NCM：平板 `172.16.42.1`，SSH 22（root/ygf）；串口 `/dev/ttyGS0`（Windows COM3，115200） |
-| 账号（测试机） | `ygf` / root 密码不在仓库公开（仅限受信任环境，长期使用请改） |
+| 账号（测试机） | `ygf` / root（默认密码不在仓库公开，见设备本地说明；仅限受信任环境，长期使用请改） |
 
 > 当前刷入的 boot 镜像 `boot_stable_21.img`（62,205,952 B，SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`）已收录在仓库 `ubuntu/images/`（同时保留于平板 `/root/kernel-build/`）；`boot_kbd2.img` 是含 0041 键盘修复、不含 0042 的旧版备份。
 
@@ -38,7 +38,7 @@
 | GPU | Adreno 735（Mesa Freedreno） | KDE Plasma 5.27 Wayland 流畅渲染 |
 | 触摸屏 | Novatek NT36532（SPI TDDI） | 补丁 0042 修复触点碎片（点 `8` 不再出两个 `8`）；补丁 0043 支持 s2idle 休眠/唤醒恢复；触摸 IRQ 约 120/s |
 | 磁吸键盘 & 触控板 | Nanosic WN8030 + WN8012 | 补丁 0041：多子包解析 + MiAuth 认证状态机 + 主动初始化；全键位、多点触控板、100 级背光、合盖息屏、休眠重连（键盘需带键盘回装复测） |
-| 焦点触控笔（P81c） | NT36532 THP + BLE L2CAP ATT | 压感/侧键桥接（`focus_pen_ble.py`）、磁吸 Qi 无线反充（修复 `pen_soc=255` 误关）、吸附自动重连（MAC `<笔MAC>`）、顶部充电弹窗 + 隐藏托盘电量图标；压感/侧键数值待实际书写复测 |
+| 焦点触控笔（P81c） | NT36532 THP + BLE L2CAP ATT | 压感/侧键桥接（`focus_pen_ble.py`）、磁吸 Qi 无线反充（修复 `pen_soc=255` 误关）、吸附自动重连（笔的 BLE MAC 为设备本地信息，不在仓库公开）、顶部充电弹窗 + 隐藏托盘电量图标；压感/侧键数值待实际书写复测 |
 | Wi-Fi / 蓝牙 | WCN7850（`ath12k` + `hci_qca`） | Wi-Fi 7 / 蓝牙 5.4；补丁 0044 防止 `qca_suspend` 超时中止整机挂起；睡眠钩子 `muyu-sleep-hooks.sh` 负责睡前解绑 UART、唤醒重绑并恢复蓝牙与笔桥 |
 | 音频外放 | 四扬声器 AW88261 + AudioReach | `QUINARY_MI2S_RX`，PipeWire + WirePlumber + UCM2，`muyu-audio-server` |
 | 电源管理 | `pwrkey-daemon.py` + `muyu-power-settings.py` | 60 秒无输入关背光（摸屏/按键即亮）；黑屏达 `muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟）自动进真 `s2idle`，睡前按 `lock_on_suspend` 调 KDE 锁屏并等真实 greeter + `LockedHint=yes` + settle 3s 才挂起（用 `setpriv` 调会话总线，避免 `runuser` 新建会话导致 KWin 丢 DRM master 黑屏）；睡眠前后钩子保护蓝牙/笔桥/USB 网络；KDE 菜单睡眠与 `systemctl suspend` 同样走真 `s2idle` |
@@ -89,7 +89,7 @@
 │   │   ├── hid-nanosic-wn8030.c      # 修好的磁吸键盘/触控板驱动（最终版）
 │   │   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
 │   │   └── README.md                 # 0041/0042 说明与 boot 镜像打包要点
-│   ├── rootfs/                       # 设备端 rootfs overlay（按真实路径镜像，108 个文件，SHA256SUMS 校验）
+│   ├── rootfs/                       # 设备端 rootfs overlay（按真实路径镜像，107 个文件，SHA256SUMS 校验；不含设备本地的 `pen_mac`）
 │   │   ├── sbin/muyu-init            # 旧无 systemd 启动入口（systemd 回滚路径）
 │   │   ├── etc/systemd/system/       # systemd 服务单元（muyu-*、pwrkey-daemon、focus-pen-ble...）
 │   │   ├── home/ygf/.config/         # 关键桌面配置（kdedrc、kwinrulesrc、muyu-power.conf、appletsrc）
@@ -124,7 +124,7 @@
 1. **绝不写 `/dev/sde11`（`boot_a`）、不改 GPT/分区表、不动 Slot A 内容**；Slot B 引导失败时 `fastboot --set-active=b` 可切回。
 2. **不碰 RPMB、不做指纹录入/TA 写操作**。
 3. 修改 `/sbin/muyu-init`、`/usr/local/sbin/*` 等启动关键路径前先备份（`cp -a x x.bak-时间`），改后 `bash -n` / `python3 -m py_compile` 校验再重启。
-4. 测试机 SSH 弱口令（不在仓库公开） 仅限受信任 USB NCM / 家庭内网使用。
+4. 测试机 SSH 默认口令较弱（不在仓库公开），请自行改用强密码；仅限受信任 USB NCM / 家庭内网使用。
 
 ---
 

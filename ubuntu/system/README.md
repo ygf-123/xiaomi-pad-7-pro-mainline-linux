@@ -2,11 +2,11 @@
 
 运行环境：**Ubuntu 24.04.5 LTS (noble) arm64 + KDE Plasma 5.27 Wayland**，**systemd PID 1**（2026-12-30 起；旧无 systemd 启动脚本 `/sbin/muyu-init` 保留作回滚）。桌面会话用户 `ygf`（uid 1000，运行时目录 `/run/user/1000`，会话总线 `unix:path=/run/user/1000/bus`），root 负责硬件守护（由 systemd 单元管理）。
 
-**2026-12-30 已与设备实机逐文件比对并同步**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)，共 **108 个文件**（`SHA256SUMS` 校验通过，自身除外）。
+**2026-12-30 已与设备实机逐文件比对并同步**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)，共 **107 个文件**（`SHA256SUMS` 校验通过，自身除外；设备本地 `/etc/muyu/pen_mac` 不入库）。
 
 ```
 rootfs/
-├── SHA256SUMS                      # 108 项校验值（与设备一致）
+├── SHA256SUMS                      # 107 项校验值（与设备一致）
 ├── sbin/muyu-init                  # 旧无 systemd 启动入口（仅回滚用）
 ├── etc/systemd/system/             # 16 个 muyu-* 单元 + systemd-suspend.service.d/90-muyu-hooks.conf
 ├── etc/systemd/logind.conf.d/99-muyu.conf
@@ -123,7 +123,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `etc/NetworkManager/conf.d/90-muyu-wifi.conf` `99-muyu-unmanaged.conf` | NM DNS 策略 + 忽略 `usb0`/`dummy0` |
 | `etc/apt/preferences.d/no-snapd` `sources.list.d/google-chrome.sources` `apt/detect-proxy.sh` | 屏蔽 snapd、Chrome 源、代理探测（旧的 `99proxy` 已移除，平板直连国内镜像） |
 | `etc/udhcpc/default.script` `etc/udhcpd.conf` | DHCP 客户端脚本与 `usb0` 服务端配置 |
-| `etc/muyu/default-desktop` `pen_mac` `phoc.ini` `wireplumber-alsa-only.conf` | 默认桌面 `kde`、焦点笔 MAC `<笔MAC>`、Phosh 配置、WirePlumber 纯 ALSA 配置 |
+| `etc/muyu/default-desktop` `phoc.ini` `wireplumber-alsa-only.conf` | 默认桌面 `kde`、Phosh 配置、WirePlumber 纯 ALSA 配置（焦点笔 MAC 文件 `/etc/muyu/pen_mac` 为设备本地生成，不入库） |
 | `usr/share/applications/muyu-*.desktop` | 10 个启动器：终端/关机/重启/睡眠/键盘/Android/睡眠设置/touch-kbd/phosh/weston |
 
 ## 未纳入 overlay 的设备端配置

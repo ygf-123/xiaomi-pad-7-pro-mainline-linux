@@ -6,10 +6,10 @@
 
 | 通道 | 方法 | 说明 |
 | --- | --- | --- |
-| USB NCM + SSH | `ssh root@172.16.42.1`（或 `ssh ygf@172.16.42.1`），密码已脱敏 | 平板用 USB 连电脑且内核 gadget 正常时出现；Windows 侧本机地址 `172.16.42.3`。现在如果没有 `172.16.42.x` 网卡，说明平板没插着或 USB gadget 没起 |
+| USB NCM + SSH | `ssh root@172.16.42.1`（或 `ssh ygf@172.16.42.1`），密码见设备本地设置（不在仓库公开） | 平板用 USB 连电脑且内核 gadget 正常时出现；Windows 侧本机地址 `172.16.42.3`。现在如果没有 `172.16.42.x` 网卡，说明平板没插着或 USB gadget 没起 |
 | 串口 | Windows `COM3`（设备端 `/dev/ttyGS0`，115200 8N1，DTR=true） | 内核早期日志、initramfs 阶段的唯一入口；无需登录直接 root shell |
 | ADB / Fastboot | `platform-tools/adb.exe`、`fastboot.exe` | 平板在 HyperOS（Slot A，需开 USB 调试）或 fastboot 模式下使用；`adb reboot bootloader` |
-| 手机/局域网 SSH | `ssh ygf@<平板IP>`，密码已脱敏 | 平板连 WiFi 后 `hostname -I` 查 IP；`<家庭WiFi>` 已存于 NetworkManager（`autoconnect=yes`），新内核重启后已自动连上（`<平板局域网IP>`） |
+| 手机/局域网 SSH | `ssh ygf@<平板IP>`，密码见设备本地设置（不在仓库公开） | 平板连 WiFi 后 `hostname -I` 查 IP；家庭 WiFi 已存于 NetworkManager（`autoconnect=yes`），新内核重启后已自动连上（SSID 与局域网 IP 不在仓库公开） |
 
 - 桌面用户：`ygf`（uid 1000，家目录 `/home/ygf`，会话总线 `unix:path=/run/user/1000/bus`，运行时目录 `/run/user/1000`）。
 - root 仍负责硬件守护进程（电源、logind 桥、键盘认证、音频、蓝牙等）。
@@ -93,10 +93,10 @@ sync; echo b > /proc/sysrq-trigger    # 可靠重启（systemd 下 /sbin/reboot 
 
 ## 7. 建议的下一步（按价值排序）
 
-1. ~~补齐仓库缺失的最终集成脚本~~ ✅ **已完成并持续同步（2026-12-30）**：设备端文件已拉取到 `ubuntu/rootfs/`（**108 个**，含 `SHA256SUMS`，逐文件校验一致；含 systemd 单元、睡眠钩子、焦点笔、托盘拖拽等新增文件）。
-2. ~~WiFi 连接~~ ✅ `ath12k` + NetworkManager 正常；上一轮已确认新内核重启后自动连上 `<家庭WiFi>`。可选：把 `muyu-wifi-watchdog.py` 接进 `muyu-init` 作为兜底，并做断网重连压测。
+1. ~~补齐仓库缺失的最终集成脚本~~ ✅ **已完成并持续同步（2026-12-30）**：设备端文件已拉取到 `ubuntu/rootfs/`（**107 个**，含 `SHA256SUMS`，逐文件校验一致；含 systemd 单元、睡眠钩子、焦点笔、托盘拖拽等新增文件；设备本地 `pen_mac` 不入库）。
+2. ~~WiFi 连接~~ ✅ `ath12k` + NetworkManager 正常；上一轮已确认新内核重启后自动连上已保存的家庭 WiFi。可选：把 `muyu-wifi-watchdog.py` 接进 `muyu-init` 作为兜底，并做断网重连压测。
 3. ~~触摸屏重复输入~~ ✅ 0042 补丁 + `boot_touchfix.img` 已刷入生效；可在真实使用中继续观察是否还有其它触控抖动。
-4. **原装键盘/触控板 + 手写笔复测**：键盘 MiAuth 唤醒后可自愈；焦点笔充电由 `muyu-pen-charger-lite.py` 处理（`pen_soc` 真实路径 `/sys/bus/auxiliary/devices/pmic_glink.power-supply.0/`，已修 `pen_soc=255` 误判满电导致 15s 关 TX 的 bug，实测吸附 `tx_vout=6283mV`/`tx_iout=243mA`）；新增 `muyu-pen-auto-connect.py` + `muyu-pen-auto-connect.service` 监听 `pen_hall3` 吸附边沿，有 `/etc/muyu/pen_mac` 即自动重启 `focus-pen-ble.service` 重建 L2CAP ATT 压感/侧键桥（可取 `/run/muyu-pen-connect-now` 手动触发扫描）。Linux 侧主动 BLE 扫描收不到笔的广播，已改从安卓侧 `su -c grep Focus /data/misc/bluedroid/bt_config.conf` 取得笔 MAC `<笔MAC>` 并写入 `/etc/muyu/pen_mac`，实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT，压感/侧键桥已建立（§2.18）；吸附时顶部小弹窗显示电量/正在充电、隐藏托盘电池图标见 `muyu-pen-ui.py` + `muyu-pen-popup.py` + `kwinrulesrc`（§2.19）；笔尖压感/侧键真实数值待用户实际书写复测。
+4. **原装键盘/触控板 + 手写笔复测**：键盘 MiAuth 唤醒后可自愈；焦点笔充电由 `muyu-pen-charger-lite.py` 处理（`pen_soc` 真实路径 `/sys/bus/auxiliary/devices/pmic_glink.power-supply.0/`，已修 `pen_soc=255` 误判满电导致 15s 关 TX 的 bug，实测吸附 `tx_vout=6283mV`/`tx_iout=243mA`）；新增 `muyu-pen-auto-connect.py` + `muyu-pen-auto-connect.service` 监听 `pen_hall3` 吸附边沿，有 `/etc/muyu/pen_mac` 即自动重启 `focus-pen-ble.service` 重建 L2CAP ATT 压感/侧键桥（可取 `/run/muyu-pen-connect-now` 手动触发扫描）。Linux 侧主动 BLE 扫描收不到笔的广播，已改从安卓侧 `su -c grep Focus /data/misc/bluedroid/bt_config.conf` 取得笔的 BLE MAC 并写入设备本地 `/etc/muyu/pen_mac`（不入库），实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT，压感/侧键桥已建立（§2.18）；吸附时顶部小弹窗显示电量/正在充电、隐藏托盘电池图标见 `muyu-pen-ui.py` + `muyu-pen-popup.py` + `kwinrulesrc`（§2.19）；笔尖压感/侧键真实数值待用户实际书写复测。
 5. **睡眠/休眠（2026-12-30 分级方案 + 可配置；唤醒黑屏与锁屏问题已修）**：`systemctl suspend` / 开始菜单睡眠走**真 `s2idle`**（最省电，**按电源键唤醒**，手指点屏唤醒受 THP 固件限制未通），睡眠前后由 `muyu-sleep-hooks.sh` + `muyu-resume.service` 恢复蓝牙/笔桥/USB 网络。空闲/合盖先由 `pwrkey-daemon` 只写背光（摸屏即亮），**持续黑屏达到「睡眠设置」里的分钟数（默认 5 分钟）无操作自动进真 `s2idle`**，并按开关在睡前自动锁屏；设置入口为开始菜单/设置分类里的「睡眠设置」（`muyu-power-settings.py`，写 `~/.config/muyu-power.conf`，0=不自动睡眠，即时生效），见 `STATUS.md` §2.20。临时禁止可建 `/run/muyu-no-auto-suspend`，秒级临时覆盖写 `/run/muyu-auto-suspend-sec`。hibernate 未启用；想退回纯假睡眠见 `STATUS.md` §2.15。唤醒后如遇黑屏/未锁屏，先看 §2.20 的「深夜修正」：daemon 挂起前会等 `org.kde.screensaver GetActive=true` 并写 `/run/muyu-fake-sleep-bl`，`kscreenlockerrc` 已设 `LockOnResume=true`；**切勿在唤醒瞬间反复长按电源键**（会触发 PMIC 硬件复位重启）。
 6. **红外 / 指纹**：红外用户态未验证；指纹涉及 RPMB，未经确认不碰。
 7. **稳定性**：长时间播放/编译/反复合盖、开关屏测试；重点观察 `pwrkey-daemon`、`muyu-logind-bridge`、会话总线与 WiFi 保活。
