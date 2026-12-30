@@ -81,7 +81,7 @@ b420e8958f0f5ad11b5b849a0b85dfc3d15a259d620c6e3cf82ddce8c8cd08d0 *./usr/local/sb
 8d988a13df9c558125d110e3d1f6a8a2d24f61cd7ca48262aab095176effb1e2 *./usr/local/sbin/muyu-sleep-hooks.sh
 af6d39495e8f6f2f36186c425b388bd678eef81be9b46543378c78637d4d9bd0 *./usr/local/sbin/muyu-tray-dnd.sh
 dec5fa1cd31e66d4e882081eb4b87d6d926b723c9658a58073e6f75a27f13ded *./usr/local/sbin/muyu-vkbd-guard.py
-9ceac8b3e4cb04c857291fe193b0078710d97a1f143eebbaadf28c6ec05666d5 *./usr/local/sbin/muyu-wifi-watchdog.py
+efd4784f5dafd1959111d7eaca361f3ce94bc66885eaa84b94b49b5bacf953ca *./usr/local/sbin/muyu-wifi-watchdog.py
 0c6f6046ab5968aef79cf66d9f461bb5f51baaab295e5607e99af155a7e0a5ba *./usr/local/sbin/poweroff
 1f60b88fb1ba34b841bdc86cc948e854b08ec49393bdf784e11fdb9cb32aac11 *./usr/local/sbin/reboot
 046a2b8322d19612ebfe63462b9df9bdd640b8c9babc42426a8347b06161399f *./usr/local/sbin/setup-audio
