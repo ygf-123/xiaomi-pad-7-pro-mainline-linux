@@ -47,7 +47,7 @@ ubuntu/
 | `../kernel/patches/0042-*.patch` | 触摸屏防抖（空白帧保持触点） | `b7795ebce52eeea213d3aaf1c59fcfe2ffb68dda3d07a5e94319e99f64e0b384` |
 | `../kernel/patches/0043-*.patch` | 触摸屏 s2idle 挂起/唤醒（`device_init_wakeup`、LPWG/深睡命令、`enable_irq_wake`、重下固件） | — |
 | `../kernel/patches/0044-*.patch` | `hci_qca` 挂起超时不中止整机 s2idle | — |
-| `images/ubuntu-muyu-rootfs.tar.gz` | Ubuntu 24.04.5 base + 适配脚本/桌面（59 MB，12-28 版本；最新 overlay 见 `rootfs/`） | `302a53ed2a13427acc814ce65192537586dda54108d1a4996d733a6dc0f70de0` |
+| `images/ubuntu-muyu-rootfs.tar.gz` | Ubuntu 24.04.5 base + 适配脚本/桌面（58 MB，12-28 版本；最新 overlay 见 `rootfs/`）。**已脱敏**：`etc/shadow` 口令哈希置为锁定（`!`），刷机后请 `chroot ... passwd root` 或首次启动后设置密码 | `1fa52f57b72cb034eba2e3a9ee2dff477460b5a61ac1b8ca886e26963e75a853` |
 
 > boot 镜像是 Android boot v4 格式（`ANDROID!` 头 + 内核 Image + DTB + initramfs）。**重新打包时不要改动前 4096 字节头里的 `header_size`（offset 20 = 1584）**，详见 `kernel/README.md`。
 
