@@ -101,7 +101,7 @@
 │   ├── images/
 │   │   ├── boot_kbd2.img             # 旧版 boot 镜像（含 0041 键盘修复，不含 0042，作备份）
 │   │   └── ubuntu-muyu-rootfs.tar.gz # Ubuntu 24.04.5 base + 适配脚本的根文件系统 tar
-│   └── tools/                        # 刷机/备份/迁移辅助脚本
+│   └── tools/                        # 刷机/备份/迁移脚本；validate_repo.sh 静态自检、make_bootimg.py boot 打包
 ├── dualboot/                         # A/B 切换工具与 HyperOS 磁贴源码（muyu-linux-tile）
 ├── rootfs/                           # 历史存档：原 Arch Linux ARM + KDE Plasma 6 定制
 ├── docs/                             # 历史存档：原 Arch 路线安装/排障文档与截图

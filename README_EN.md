@@ -94,7 +94,7 @@
 │   ├── images/
 │   │   ├── boot_kbd2.img             # Older boot image (0041 keyboard fix, no 0042)
 │   │   └── ubuntu-muyu-rootfs.tar.gz # Ubuntu 24.04.5 base + adaptation scripts
-│   └── tools/                        # Flash/backup/migration helper scripts
+│   └── tools/                        # Flash/backup/migration scripts; validate_repo.sh self-check, make_bootimg.py boot packer
 ├── dualboot/                         # A/B switch tools and HyperOS tile source (muyu-linux-tile)
 ├── rootfs/                           # Archive: previous Arch Linux ARM + KDE Plasma 6 customization
 ├── docs/                             # Archive: previous Arch install/troubleshooting docs
