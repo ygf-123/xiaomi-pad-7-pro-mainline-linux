@@ -200,7 +200,7 @@
   lock_on_suspend=true     # 进入睡眠前是否自动锁屏
   ```
   `pwrkey-daemon.py` 每轮循环读取，改动即时生效（配置变化会在 `/tmp/pwrkey-autosuspend.log` 记 `config auto_suspend=Ns lock_on_suspend=0/1`）；`/run/muyu-auto-suspend-sec`（秒级）与 `/run/muyu-no-auto-suspend` 仍优先，供测试/临时禁用。
-- **设置窗口**：`/usr/local/bin/muyu-power-settings.py`（GTK3，KDE Wayland 下可用）+ 应用菜单入口 `/usr/share/applications/muyu-power-settings.desktop`（「睡眠设置」，设置分类；开始菜单搜索「睡眠」也能找到）。界面：熄屏后分钟数（SpinButton，0=不自动睡眠，不可文本聚焦避免触摸键盘弹出）、说明与当前值提示、`进入睡眠前自动锁屏` 复选框；改动即时写入配置并提示「已保存，立即生效」；若存在 `/run/muyu-auto-suspend-sec` 覆盖会在界面显示黄色提醒。
+- **设置窗口**：`/usr/local/bin/muyu-power-settings.py`（GTK3，KDE Wayland 下可用）+ 应用菜单入口 `/usr/share/applications/muyu-power-settings.desktop`（「睡眠设置」，设置分类；开始菜单搜索「睡眠」也能找到）。界面：熄屏后分钟数用**大号 − / + 按钮**（`Gtk.Button`，不再用 `Gtk.SpinButton`，避免触摸长按连发/数值与保存值不同步）+ 快捷档位 `5/10/15/30/60 分钟` 与 `不睡眠`（0=不自动睡眠）、说明与当前值提示、`进入睡眠前自动锁屏` 复选框；状态以 `self.minutes` 单一来源同步显示、提示与配置；改动即时写入配置并提示「已保存，立即生效」；若存在 `/run/muyu-auto-suspend-sec` 覆盖会在界面显示黄色提醒。
 - **睡前锁屏（2026-12-30 深夜修正）**：自动挂起触发时若 `lock_on_suspend=true`，先调用 `lock_session()`（`runuser -u ygf -- qdbus org.kde.screensaver /ScreenSaver Lock`，记录 `/tmp/pwrkey-lock.log`），随后 `wait_screen_locked(5s)` 轮询 `org.kde.screensaver /ScreenSaver GetActive` 直至返回 `true` 再 `systemctl --no-block suspend`（原先固定 sleep 0.8s 会在锁屏界面还没起来时就挂起，唤醒后可能黑屏/锁屏没生效）；`/run/muyu-fake-sleep-bl` 写入当前亮度供唤醒脚本恢复背光。另 `start-plasma` 写入的 `kscreenlockerrc` 改为 `LockOnResume=true`（KDE 原生「恢复时锁定」）。
 - **验收**：控件信号（spin 7/0、复选关/开）→ 配置写入/还原正确、提示文字更新、daemon 日志立即跟随（`lock_on_suspend` 0↔1、`auto_suspend` 60s/300s）；自然熄屏 + `/run/muyu-auto-suspend-sec=10` 测试：22:02:36 `/tmp/pwrkey-autosuspend.log` 记录 `triggered after 10s blank lock=1`，`journalctl` 见 `runuser ... session opened for user ygf`（锁屏 D-Bus 调用）；随后系统进入 s2idle（`usb0` SSH 断开）。**后续实测（22:25，15s 阈值）**：日志 `22:25:29 triggered after 15s blank lock=1 locked=1`、`22:25:28 lock rc=0`、`/run/muyu-fake-sleep-bl=500`；22:26:30 按电源键唤醒后 `PM: suspend exit`、`muyu-resume.service` 完成、背光恢复 `brightness=500/bl_power=0`、`qdbus org.kde.screensaver /ScreenSaver GetActive` 返回 `true` 且 `kscreenlocker_greet --immediateLock` 在运行（停在锁屏，需密码解锁）。**踩坑记录**：22:02 那次唤醒后黑屏，是因为旧逻辑挂起前屏幕已被 blank 到 0 且没写亮度恢复文件，用户长按电源键触发硬件复位重启（日志中止、开机时间重置、`/run` `/tmp` 清空），不是睡眠本身崩溃；本轮已修复。之前 `/run/muyu-auto-suspend-sec` 测试残留已删。
 - **同步**：仓库新增 `muyu-power-settings.py`、`muyu-power-settings.desktop`、`muyu-power.conf`，更新 `pwrkey-daemon.py`；`SHA256SUMS` 107 项校验通过（并把上一轮未入账的托盘 DnD 待部署文件一并纳入清单）。
@@ -236,6 +236,12 @@
 - **验证（23:29:32 阈值 15s + RTC 50s 唤醒自测）**：写背光 0 模拟息屏 → `23:29:51` 触发（`lock_wait: greeter pid=30335 ... settle=3.01s`）→ `23:29:53` 进 s2idle → `23:30:24` RTC 唤醒。唤醒后：`backlight=500/bl_power=0`、`dpms=On`、`crtc:106 width:3200 height:2136`、`logind master=y`、未出现任何 `dpms mode failed`、无触摸告警、无新增 ygf 会话；移动虚拟指针时 `crtc-0/status` 帧计数 `7→207`（73fps）证明显卡合成正常；`novatek: NT36532 ready`、触摸 IRQ 约 120 次/秒正常；`GetActive=true`、`kscreenlocker_greet` 正常。另有对比：单独写 `brightness=0` 不会改变 DPMS（仍 `dpms=On`、crtc 活跃），所以息屏路径本身没问题。
 - **真实解锁确认（23:30–23:33）**：RTC 自测唤醒后（锁屏界面），用户用手实际碰屏并解锁成功：`GetActive=false`、`kscreenlocker_greet` 退出、`LockedHint=no`、`clients` 中 `systemd-logind master=y`；KWin `ScreenShot2` 截图正常（桌面壁纸/图标/面板/时钟 23:33 完整出帧），`crtc:106 width:3200 height:2136`、`backlight=500/bl_power=0`。
 - **临时项清理**：`/run/muyu-auto-suspend-sec`（15s）与 `/run/muyu-no-auto-suspend` 已删，恢复 `muyu-power.conf` 的 5 分钟；`/etc/muyu/no-boot-lock` 已在用户确认解锁成功后删除（开机锁屏恢复启用）。设备上 `pwrkey-daemon.py` 与仓库 `SHA256SUMS` 一致（`f3276ef6…`）。测试日志副本 `/tmp/plasma-black-2320.log`。
+
+### 2.24 睡眠设置界面触摸 bug 修复（2026-12-31）
+
+- **现象**：用户反馈「睡眠设置」调不了。日志 `/tmp/pwrkey-autosuspend.log` 显示 00:25:16–00:25:19 三秒内数值被连续改写 20 余次（240→780→480→720 反复），最终配置停在 11 分钟，而界面数字显示 12、「当前」提示仍是 11，三者不一致；旧界面用的 `Gtk.SpinButton`（`set_editable(False)`/`set_can_focus(False)`）在触摸屏上按钮过小、按住会高速连发，无法精确落到目标分钟数。
+- **修复**：`muyu-power-settings.py` 重写交互层——去掉 `SpinButton`，改成大号 `−` / `+` 按钮（`min-width:56px; min-height:44px; font-size:24px`）+ 快捷档位 `5/10/15/30/60 分钟` / `不睡眠`；数值、提示、保存统一由 `self.minutes` 驱动，每次改动先刷新 UI 再写 `~/.config/muyu-power.conf`，避免显示与配置脱节。
+- **验证**：部署 `/usr/local/bin/muyu-power-settings.py`（sha256 `6951780c…`）后 `uinject.py` 虚拟指针点击 `+` → 12、点「30 分钟」→ 30，`pwrkey-daemon` 日志 `config auto_suspend=1800s` 立即生效；KWin 截图确认界面显示 30、提示与配置一致。备份 `/tmp/muyu-power-settings.py.bak-20261231-002652`。
 
 ## 3. 当前尚未完成 / 已知问题
 
