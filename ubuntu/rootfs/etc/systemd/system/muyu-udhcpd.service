@@ -1,0 +1,13 @@
+[Unit]
+Description=DHCP server for usb0 NCM maintenance link (172.16.42.2-10)
+After=muyu-net.service
+Requires=muyu-net.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/busybox udhcpd -f /etc/udhcpd.conf
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

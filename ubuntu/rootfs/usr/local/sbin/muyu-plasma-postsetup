@@ -18,6 +18,8 @@ ENV.update({
     "QT_QPA_PLATFORM": "wayland",
     "QT_QPA_PLATFORMTHEME": "kde",
     "XDG_CURRENT_DESKTOP": "KDE",
+    "XDG_SESSION_TYPE": "wayland",
+    "XDG_SESSION_DESKTOP": "KDE",
 })
 
 # Find active wayland socket from kwin_wayland environment or default wayland-0.
@@ -79,7 +81,7 @@ run(["plasma-apply-colorscheme", "BreezeLight"])
 run(["qdbus", "org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"])
 
 # 3. Desktop shortcuts (touch-friendly big icons)
-desktop_dir = "/root/Desktop"
+desktop_dir = "/home/ygf/Desktop"
 os.makedirs(desktop_dir, exist_ok=True)
 shortcuts = [
     ("文件管理.desktop", "文件管理", "system-file-manager", "dolphin"),
@@ -98,7 +100,7 @@ for fname, title, icon, exec_cmd in shortcuts:
         f"Exec={exec_cmd}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
-        f"Path=/root\n"
+        f"Path=/home/ygf\n"
     )
     p = os.path.join(desktop_dir, fname)
     with open(p, "w") as f:
@@ -106,34 +108,22 @@ for fname, title, icon, exec_cmd in shortcuts:
     os.chmod(p, 0o755)
 
 
-# Apply power-saving default brightness after PowerDevil settles (~500/2047).
-time.sleep(3)
-for bl in ('/sys/class/backlight/ktz8866-backlight/brightness', '/sys/class/backlight/ktz8866-backlight-sec/brightness'):
-    try:
-        with open(bl, 'w') as bf:
-            bf.write('500\n')
-    except Exception:
-        pass
-run(['qdbus', 'org.kde.Solid.PowerManagement', '/org/kde/Solid/PowerManagement/Actions/BrightnessControl', 'setBrightnessSilent', '500'])
-
-log("postsetup done")
-
-# Ensure PowerDevil runs detached (brightness slider & power backend).
+# Ensure PowerDevil runs detached (brightness slider, battery/power backend, rfkill).
 import subprocess as _sp
-_pd = '/usr/lib/aarch64-linux-gnu/libexec/org_kde_powerdevil'
-if os.path.exists(_pd) and _sp.run(['pgrep', '-f', _pd], stdout=_sp.DEVNULL).returncode != 0:
-    _sp.Popen([_pd], env=ENV, stdin=_sp.DEVNULL, stdout=open('/tmp/powerdevil.log', 'ab'),
+_pd = "/usr/lib/aarch64-linux-gnu/libexec/org_kde_powerdevil"
+if os.path.exists(_pd) and _sp.run(["pgrep", "-x", "org_kde_powerde"], stdout=_sp.DEVNULL).returncode != 0:
+    _sp.Popen([_pd], env=ENV, stdin=_sp.DEVNULL, stdout=open("/tmp/powerdevil.log", "ab"),
               stderr=_sp.STDOUT, start_new_session=True)
 
-# Power-saving default brightness (~500/2047) once PowerDevil settles.
-time.sleep(4)
-for bl in ('/sys/class/backlight/ktz8866-backlight/brightness', '/sys/class/backlight/ktz8866-backlight-sec/brightness'):
-    try:
-        with open(bl, 'w') as bf:
-            bf.write('500' + chr(10))
-    except Exception:
-        pass
-try:
-    _sp.run(['qdbus', 'org.kde.Solid.PowerManagement', '/org/kde/Solid/PowerManagement/Actions/BrightnessControl', 'setBrightnessSilent', '500'], env=ENV, timeout=5)
-except Exception:
-    pass
+# Wait for PowerDevil's BrightnessControl D-Bus object (needs polkit rule + udev backlight entry).
+for _ in range(20):
+    rr = run(["qdbus", "org.kde.Solid.PowerManagement",
+              "/org/kde/Solid/PowerManagement/Actions/BrightnessControl", "brightness"], timeout=3)
+    if rr and rr.returncode == 0:
+        break
+    time.sleep(0.5)
+
+# Power-saving default brightness (~500/2047).
+run(["qdbus", "org.kde.Solid.PowerManagement",
+     "/org/kde/Solid/PowerManagement/Actions/BrightnessControl", "setBrightnessSilent", "500"], timeout=5)
+log("postsetup done")

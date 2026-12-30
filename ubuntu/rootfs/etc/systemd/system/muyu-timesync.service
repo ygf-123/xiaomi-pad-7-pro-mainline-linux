@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore persisted system clock then sync via HTTP Date (PMIC RTC is not writable)
+After=local-fs.target
+Before=NetworkManager.service muyu-desktop.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/muyu-timesync
+
+[Install]
+WantedBy=multi-user.target

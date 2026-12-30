@@ -1,0 +1,112 @@
+From: ygf <ygf-123@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 06:30:00 +0800
+Subject: [PATCH] Input: novatek-nt36532-spi - hold contacts across brief blank frames
+
+The HTC heatmap parser occasionally sees 1-2 consecutive frames where the
+finger signal falls below the detection threshold (max_pos < 80 or no
+local maximum above NVT_TOUCH_THRESH) while the finger is still down.
+Every such frame released the contact (tracking id -1) and the next good
+frame created a new tracking id, so a single physical tap was reported as
+2-3 separate short taps (16 ms down, 8 ms up, ...).  On-screen keyboards
+(Maliit) commit one character per press, hence tapping "8" produced "88".
+
+Hold the previous contact(s) for up to NVT_BLANK_HOLD (2) consecutive
+blank frames while was_touching is set; only release after more blank
+frames.  A real finger lift persists for many frames, so release latency
+only grows by ~25 ms.
+
+---
+diff --git a/drivers/input/touchscreen/novatek-nt36532-spi.c b/drivers/input/touchscreen/novatek-nt36532-spi.c
+--- a/drivers/input/touchscreen/novatek-nt36532-spi.c
++++ b/drivers/input/touchscreen/novatek-nt36532-spi.c
+@@ -74,6 +74,7 @@
+ 
+ #define NVT_TOUCH_THRESH		150
+ #define NVT_TOUCH_NEIGHBOR_MIN		40
++#define NVT_BLANK_HOLD			2
+ 
+ struct nvt_nt36532_ts {
+ 	struct spi_device *spi;
+@@ -96,6 +97,9 @@
+ 	bool irq_requested;
+ 	bool irq_enabled;
+ 	bool was_touching;
++	struct input_mt_pos last_pos[NVT_MAX_TOUCHES];
++	int last_count;
++	int blank_cnt;
+ 	bool pen_active;
+ 	bool pen_touching;
+ 	int pen_miss_cnt;
+@@ -651,6 +655,24 @@
+ 	}
+ 
+ 	if (max_pos < 80) {
++		if (ts->was_touching && ts->blank_cnt < NVT_BLANK_HOLD) {
++			/* Brief signal drop while the finger is still down: keep the
++			 * current contact(s) alive instead of releasing and starting
++			 * a new tracking id (which shows up as duplicate taps/keys).
++			 */
++			ts->blank_cnt++;
++			input_mt_assign_slots(ts->input, slots, ts->last_pos,
++					      ts->last_count, 0);
++			for (i = 0; i < ts->last_count; i++) {
++				input_mt_slot(ts->input, slots[i]);
++				input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
++				input_report_abs(ts->input, ABS_MT_POSITION_X, ts->last_pos[i].x);
++				input_report_abs(ts->input, ABS_MT_POSITION_Y, ts->last_pos[i].y);
++			}
++			input_mt_sync_frame(ts->input);
++			input_sync(ts->input);
++			return;
++		}
+ 		/* Idle frame: slowly track baseline drift */
+ 		for (i = 0; i < NVT_NUM_NODES; i++) {
+ 			s16 val = (s16)get_unaligned_le16(raw + i * 2);
+@@ -663,6 +685,7 @@
+ 			input_sync(ts->input);
+ 			ts->was_touching = false;
+ 		}
++		ts->blank_cnt = 0;
+ 		return;
+ 	}
+ 
+@@ -730,8 +753,29 @@
+ 		}
+ 	}
+ 
+-	if (!count && !ts->was_touching)
+-		return;
++	if (!count) {
++		if (!ts->was_touching)
++			return;
++		if (ts->blank_cnt < NVT_BLANK_HOLD) {
++			ts->blank_cnt++;
++			input_mt_assign_slots(ts->input, slots, ts->last_pos,
++					      ts->last_count, 0);
++			for (i = 0; i < ts->last_count; i++) {
++				input_mt_slot(ts->input, slots[i]);
++				input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
++				input_report_abs(ts->input, ABS_MT_POSITION_X, ts->last_pos[i].x);
++				input_report_abs(ts->input, ABS_MT_POSITION_Y, ts->last_pos[i].y);
++			}
++			input_mt_sync_frame(ts->input);
++			input_sync(ts->input);
++			return;
++		}
++	} else {
++		ts->blank_cnt = 0;
++		ts->last_count = count;
++		for (i = 0; i < count; i++)
++			ts->last_pos[i] = pos[i];
++	}
+ 
+ 	input_mt_assign_slots(ts->input, slots, pos, count, 0);
+ 	for (i = 0; i < count; i++) {
+@@ -743,6 +787,7 @@
+ 	input_mt_sync_frame(ts->input);
+ 	input_sync(ts->input);
+ 	ts->was_touching = (count > 0);
++	ts->blank_cnt = 0;
+ }
+ 
+ static irqreturn_t nvt_nt36532_irq_handler(int irq, void *dev_id)

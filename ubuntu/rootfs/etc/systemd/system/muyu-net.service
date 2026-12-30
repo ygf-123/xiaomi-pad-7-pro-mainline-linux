@@ -1,0 +1,12 @@
+[Unit]
+Description=MUYU usb0 NCM static IP and legacy Wi-Fi watchdog cleanup
+After=systemd-udev-trigger.service muyu-early-setup.service
+Before=NetworkManager.service muyu-udhcpd.service muyu-desktop.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/muyu-net-systemd.sh
+
+[Install]
+WantedBy=multi-user.target

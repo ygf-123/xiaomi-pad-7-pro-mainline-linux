@@ -1,5 +1,12 @@
 #!/bin/bash
-date +%s > /var/lib/muyu-time 2>/dev/null
+# Save only monotonically newer, sane timestamps (never overwrite with 1971).
+NOW=$(date +%s 2>/dev/null || echo 0)
+LAST=$(cat /var/lib/muyu-time 2>/dev/null || echo 0)
+case "$NOW" in (*[!0-9]*|"") NOW=0 ;; esac
+case "$LAST" in (*[!0-9]*|"") LAST=0 ;; esac
+if [ "$NOW" -gt "$LAST" ] && [ "$NOW" -gt 1767225600 ]; then
+    echo "$NOW" > /var/lib/muyu-time 2>/dev/null || true
+fi
 sync
 echo s > /proc/sysrq-trigger 2>/dev/null
 sleep 1

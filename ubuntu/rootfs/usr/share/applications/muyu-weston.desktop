@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=切回 Weston 桌面
+Comment=Switch back to Weston desktop
+Exec=/usr/bin/setsid /usr/local/sbin/switch-desktop weston
+Icon=application-x-executable
+Categories=System;
+NoDisplay=false

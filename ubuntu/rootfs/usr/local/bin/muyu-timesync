@@ -1,25 +1,61 @@
 #!/bin/bash
+# muyu-timesync — restore persisted clock immediately, then sync from HTTP Date.
+# The RTC on this tablet is not writable and resets to 1971 on cold boot.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SAVE=/var/lib/muyu-time
+PIDFILE=/run/muyu-timesync.pid
+
+# 1. Synchronous restore: move clock forward to last known good timestamp.
 if [ -f "$SAVE" ]; then
-    LAST=$(cat "$SAVE" 2>/dev/null)
-    [ -n "$LAST" ] && date -u -s "@$LAST" >/dev/null 2>&1 || true
+    LAST=$(cat "$SAVE" 2>/dev/null | tr -d '[:space:]')
+    NOW=$(date +%s)
+    case "$LAST" in (*[!0-9]*|"") LAST=0 ;; esac
+    if [ "$LAST" -gt "$NOW" ]; then
+        date -u -s "@$LAST" >/dev/null 2>&1 || true
+    fi
+fi
+
+# 2. Background network sync (single instance).
+if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+    exit 0
 fi
 (
-    for i in $(seq 1 30); do
-        sleep 4
-        HDR=$(curl -sI --max-time 5 http://mirrors.aliyun.com/ubuntu-ports/ 2>/dev/null | grep -i '^Date:' | head -1)
-        if [ -z "$HDR" ] && [ -f /etc/apt/detect-proxy.sh ]; then
-            PROXY=$(/etc/apt/detect-proxy.sh 2>/dev/null)
-            if [ "$PROXY" != "DIRECT" ] && [ -n "$PROXY" ]; then
-                HDR=$(curl -sI --max-time 5 -x "$PROXY" http://mirrors.aliyun.com/ubuntu-ports/ 2>/dev/null | grep -i '^Date:' | head -1)
+    echo $$ > "$PIDFILE"
+    SYNCED=0
+    for i in $(seq 1 60); do
+        NOW=$(date +%s)
+        # Consider clock sane if >= 2026-01-01 and HTTP sync not required yet;
+        # still do HTTP sync to correct drift.
+        if [ "$NOW" -lt 1767225600 ]; then
+            HDR=""
+            for URL in http://mirrors.huaweicloud.com/ubuntu-ports/ http://www.qq.com/ http://www.baidu.com/; do
+                HDR=$(curl -sI --noproxy '*' --max-time 5 "$URL" 2>/dev/null | tr -d '\r' | grep -i '^Date:' | head -1)
+                [ -n "$HDR" ] && break
+            done
+            if [ -z "$HDR" ] && [ -x /etc/apt/detect-proxy.sh ]; then
+                PROXY=$(/etc/apt/detect-proxy.sh 2>/dev/null)
+                if [ -n "$PROXY" ] && [ "$PROXY" != "DIRECT" ]; then
+                    HDR=$(curl -sI --max-time 5 -x "$PROXY" http://mirrors.huaweicloud.com/ubuntu-ports/ 2>/dev/null | tr -d '\r' | grep -i '^Date:' | head -1)
+                fi
             fi
-        fi
-        if [ -n "$HDR" ]; then
-            if date -u -s "$(echo "$HDR" | sed 's/^[Dd]ate: *//' | tr -d '\r')" >/dev/null 2>&1; then
-                date +%s > "$SAVE"
-                exit 0
+            if [ -n "$HDR" ]; then
+                if date -u -s "$(echo "$HDR" | sed 's/^[Dd]ate: *//')" >/dev/null 2>&1; then
+                    date +%s > "$SAVE.tmp" 2>/dev/null && mv "$SAVE.tmp" "$SAVE"
+                    SYNCED=1
+                fi
             fi
+        else
+            # Clock already sane: refresh network time every 10 min, touch SAVE every minute.
+            if [ $((NOW % 600)) -lt 60 ] || [ "$SYNCED" -eq 0 ]; then
+                HDR=$(curl -sI --noproxy '*' --max-time 5 http://mirrors.huaweicloud.com/ubuntu-ports/ 2>/dev/null | tr -d '\r' | grep -i '^Date:' | head -1)
+                if [ -n "$HDR" ] && date -u -s "$(echo "$HDR" | sed 's/^[Dd]ate: *//')" >/dev/null 2>&1; then
+                    SYNCED=1
+                fi
+            fi
+            date +%s > "$SAVE.tmp" 2>/dev/null && mv "$SAVE.tmp" "$SAVE"
         fi
+        sleep 55
     done
-) &
+    rm -f "$PIDFILE"
+) >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,210 @@
+From: WorkBuddy Laptop <agent@muyu.local>
+Date: Mon, 28 Dec 2026 23:45:00 +0800
+Subject: [PATCH 0043] Input: novatek-nt36532-spi: support IRQ wake and clean suspend entry
+
+- probe: device_init_wakeup(&spi->dev, true) so
+  /sys/bus/spi/devices/spi0.0/power/wakeup exists and defaults to enabled.
+- suspend (panel follower or PM): cancel init_work, disable driver IRQ and
+  release active pen/touch contacts; put NT36532 into low-power mode via
+  host command at EVENT_BUF+0x50: gesture switch 0xBF 0x1E 0x00 0x05 0x00,
+  msleep(35), then 0x13 (LPWG mode) when device_may_wakeup() is true, or
+  0x11 (deep sleep) when device wakeup is disabled. This stops the normal
+  active 120 Hz pen/touch frame IRQ stream that otherwise re-triggers the
+  armed wake IRQ immediately after irq_pm unmasking.
+- enable_irq_wake() on suspend and disable_irq_wake() on resume; IRQ handler
+  returns early while ts->suspending so no SPI traffic happens in suspend;
+  rely on irq_pm (IRQCHIP_ENABLE_WAKEUP_ON_SUSPEND) to arm/unmask the wake
+  IRQ rather than manually calling enable_irq().
+- .suspend_late: clear IRQCHIP_STATE_PENDING along the full irq_data parent
+  chain (both TLMM msmgpio INTR_STATUS and GICv3 GICD_ICPENDR) so stale
+  latched edges do not fire on unmask.
+- panel-novatek-nt36532: do not assert reset GPIO in nt36532_unprepare so the
+  TDDI keeps its state (vddio is regulator-always-on); resume pulses reset
+  and reloads TDDI firmware plus pen scan ({0x7B, 0x02}) via init_work.
+
+Note: on this THP firmware build without Xiaomi's proprietary THP daemon,
+0x13 silences idle IRQs completely (zero self-wake, power-key/RTC wake work
+10/10) but does not emit LPWG tap gesture interrupts. Finger-tap-to-wake
+from s2idle is therefore still limited by firmware THP coordination; normal
+backlight-blank (brightness=0) touch wake via pwrkey-daemon is unaffected.
+
+---
+diff --git a/drivers/input/touchscreen/novatek-nt36532-spi.c b/drivers/input/touchscreen/novatek-nt36532-spi.c
+--- a/drivers/input/touchscreen/novatek-nt36532-spi.c
++++ b/drivers/input/touchscreen/novatek-nt36532-spi.c
+@@ -96,6 +96,8 @@
+ 	bool panel_follower_registered;
+ 	bool irq_requested;
+ 	bool irq_enabled;
++	bool irq_wake_enabled;
++	bool suspending;
+ 	bool was_touching;
+ 	struct input_mt_pos last_pos[NVT_MAX_TOUCHES];
+ 	int last_count;
+@@ -790,10 +792,83 @@
+ 	ts->blank_cnt = 0;
+ }
+ 
++static void nvt_nt36532_setup_wake(struct nvt_nt36532_ts *ts, bool on)
++{
++	struct spi_device *spi = ts->spi;
++	int ret;
++
++	if (!on) {
++		if (ts->irq_wake_enabled) {
++			disable_irq_wake(spi->irq);
++			ts->irq_wake_enabled = false;
++		}
++		WRITE_ONCE(ts->suspending, false);
++		return;
++	}
++
++	if (!device_may_wakeup(&spi->dev))
++		return;
++
++	/* Keep handler from touching SPI while system is suspending/suspended. */
++	WRITE_ONCE(ts->suspending, true);
++	if (!ts->irq_wake_enabled) {
++		ret = enable_irq_wake(spi->irq);
++		if (!ret) {
++			ts->irq_wake_enabled = true;
++			dev_info(&spi->dev, "IRQ %u enabled as wakeup source\n", spi->irq);
++		} else {
++			dev_warn(&spi->dev, "enable_irq_wake(%u) failed: %d\n", spi->irq, ret);
++		}
++	}
++	/*
++	 * Leave IRQ disabled in the driver: irq_pm core (suspend_device_irqs)
++	 * automatically unmasks IRQCHIP_ENABLE_WAKEUP_ON_SUSPEND wakeup IRQs
++	 * with IRQD_WAKEUP_ARMED (handler is not called; IRQ masked on first wake).
++	 */
++}
++
++
++/*
++ * Stock P81 nt36xxx host command interface at EVENT_BUF + 0x50:
++ *   - set extend custom cmd: { 0xBF, sub_cmd, 0x00, val_lo, val_hi }
++ *     (sub_cmd 0x1E = gesture switch bitmask: bit0 double tap, bit2 single tap)
++ *   - enter wakeup gesture mode: { 0x13 } (IC stops periodic frame streaming and
++ *     only asserts INT on a recognized gesture)
++ *   - enter deep sleep mode:     { 0x11 }
++ */
++static void nvt_nt36532_set_gesture_cmd(struct nvt_nt36532_ts *ts, bool wake_mode)
++{
++	int ret;
++
++	mutex_lock(&ts->lock);
++	if (wake_mode) {
++		u8 sw[5] = { 0xBF, 0x1E, 0x00, 0x05, 0x00 };
++		u8 gm[1] = { 0x13 };
++
++		ret = nvt_spi_write(ts, NVT_EVENT_BUF_ADDR + 0x50, sw, sizeof(sw));
++		if (!ret) {
++			msleep(35);
++			ret = nvt_spi_write(ts, NVT_EVENT_BUF_ADDR + 0x50, gm, sizeof(gm));
++			msleep(50);
++		}
++	} else {
++		u8 slp[1] = { 0x11 };
++
++		ret = nvt_spi_write(ts, NVT_EVENT_BUF_ADDR + 0x50, slp, sizeof(slp));
++		msleep(50);
++	}
++	mutex_unlock(&ts->lock);
++	dev_info(&ts->spi->dev, "suspend mode %s: cmd ret=%d\n",
++		 wake_mode ? "gesture-wake" : "deep-sleep", ret);
++}
++
+ static irqreturn_t nvt_nt36532_irq_handler(int irq, void *dev_id)
+ {
+ 	struct nvt_nt36532_ts *ts = dev_id;
+ 	int ret;
++
++	if (READ_ONCE(ts->suspending))
++		return IRQ_HANDLED;
+ 
+ 	mutex_lock(&ts->lock);
+ 	ret = nvt_spi_read(ts, NVT_HTC_FRAME_ADDR, ts->frame_buf, NVT_HTC_FRAME_LEN);
+@@ -813,6 +888,7 @@
+ 	u8 fw_info[24] = { 0 };
+ 	int ret;
+ 
++	nvt_nt36532_setup_wake(ts, false);
+ 	if (ts->irq_requested && ts->irq_enabled) {
+ 		disable_irq(spi->irq);
+ 		ts->irq_enabled = false;
+@@ -901,6 +977,9 @@
+ 		ts->was_touching = false;
+ 	}
+ 	mutex_unlock(&ts->lock);
++
++	nvt_nt36532_set_gesture_cmd(ts, device_may_wakeup(&ts->spi->dev));
++	nvt_nt36532_setup_wake(ts, true);
+ }
+ 
+ static int nvt_nt36532_panel_prepared(struct drm_panel_follower *follower)
+@@ -1032,6 +1111,9 @@
+ 		return ret;
+ 
+ 	spi_set_drvdata(spi, ts);
++	ret = device_init_wakeup(&spi->dev, true);
++	if (ret)
++		dev_warn(&spi->dev, "device_init_wakeup failed: %d\n", ret);
+ 	INIT_DELAYED_WORK(&ts->init_work, nvt_init_work);
+ 
+ 	if (drm_is_panel_follower(&spi->dev)) {
+@@ -1121,6 +1203,7 @@
+ {
+ 	struct nvt_nt36532_ts *ts = dev_get_drvdata(dev);
+ 
++	nvt_nt36532_setup_wake(ts, false);
+ 	if (ts->panel_follower_registered)
+ 		return 0;
+ 
+@@ -1128,8 +1211,28 @@
+ 	return 0;
+ }
+ 
+-static DEFINE_SIMPLE_DEV_PM_OPS(nvt_nt36532_pm_ops,
+-				nvt_nt36532_suspend, nvt_nt36532_resume);
++static int nvt_nt36532_suspend_late(struct device *dev)
++{
++	struct nvt_nt36532_ts *ts = dev_get_drvdata(dev);
++	struct irq_data *d = irq_get_irq_data(ts->spi->irq);
++
++	/*
++	 * Clear pending in every chip of the hierarchy (TLMM INTR_STATUS and
++	 * GICv3 GICD_ICPENDR). irq_set_irqchip_state() only visits the top chip,
++	 * leaving a latched GIC pending edge to fire as soon as irq_pm unmasks.
++	 */
++	if (ts->irq_wake_enabled)
++		for (; d; d = d->parent_data)
++			if (d->chip && d->chip->irq_set_irqchip_state)
++				d->chip->irq_set_irqchip_state(d, IRQCHIP_STATE_PENDING, false);
++	return 0;
++}
++
++static const struct dev_pm_ops nvt_nt36532_pm_ops = {
++	.suspend = nvt_nt36532_suspend,
++	.resume = nvt_nt36532_resume,
++	.suspend_late = nvt_nt36532_suspend_late,
++};
+ 
+ static struct spi_driver nvt_nt36532_driver = {
+ 	.driver = {
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36532.c b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36532.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36532.c
+@@ -69,7 +69,11 @@
+ {
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+ 	usleep_range(10000, 10100);
+-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	/*
++	 * Keep TDDI touch out of hardware reset during panel unprepare:/n/t * vddio is regulator-always-on, so touch can stay alive and fire its
++	 * IRQ as a system wakeup source. nt36532_prepare() always pulses
++	 * nt36532_reset() before init_sequence on resume anyway.
++	 */
+ 	usleep_range(5000, 5100);
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+ 	usleep_range(15000, 15100);

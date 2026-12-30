@@ -1,0 +1,34 @@
+From: WorkBuddy Laptop <agent@muyu.local>
+Date: Mon, 28 Dec 2026 22:40:00 +0800
+Subject: [PATCH 0044] Bluetooth: hci_qca: do not abort system suspend on timeout
+
+On muyu (WCN7850 shared WiFi/BT), if the Bluetooth controller is in an SSR /
+firmware-patch retry loop (QCA_IBS_DISABLED set, HCI 0xfc00 timing out), or
+fails to send HCI_IBS_SLEEP_IND in time, qca_suspend() returned -ETIMEDOUT.
+That aborted the whole system s2idle suspend after several seconds
+(observed 1/10 in automated stress before fix).
+qca_resume() only clears QCA_SUSPENDING and returns 0, and the qca_suspend
+error path does the same cleanup, so continuing system suspend on -ETIMEDOUT
+is safe. With 0043+0044, 10/10 s2idle cycles completed with rc=0, RTC alarm
+wake, touch firmware re-init (nt_ready=1) and Bluetooth staying UP RUNNING.
+
+---
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -2798,6 +2798,15 @@
+ 	return 0;
+ 
+ error:
++	/*
++	 * On muyu a wedged/SSR-ing Bluetooth controller (stuck in patch download
++	 * or IBS handshake) must not abort system s2idle/deep suspend. qca_resume
++	 * only clears QCA_SUSPENDING as well, so continuing suspend is safe.
++	 */
++	if (ret == -ETIMEDOUT) {
++		bt_dev_warn(hu->hdev, "qca_suspend timeout (%d), continuing system suspend", ret);
++		ret = 0;
++	}
+ 	clear_bit(QCA_SUSPENDING, &qca->flags);
+ 
+ 	return ret;

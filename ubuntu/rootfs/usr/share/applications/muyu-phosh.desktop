@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=切到 Phosh 平板桌面
+Comment=Switch to Phosh touch desktop
+Exec=/usr/bin/setsid /usr/local/sbin/switch-desktop phosh
+Icon=phone-symbolic
+Categories=System;
+NoDisplay=true

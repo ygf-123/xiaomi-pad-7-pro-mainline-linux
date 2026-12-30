@@ -7,3 +7,7 @@
 *.gz binary
 *.tar binary
 *.patch binary
+
+# ubuntu/rootfs mirrors files pulled from the tablet byte-for-byte (SHA256SUMS);
+# do not normalise their line endings.
+ubuntu/rootfs/** -text

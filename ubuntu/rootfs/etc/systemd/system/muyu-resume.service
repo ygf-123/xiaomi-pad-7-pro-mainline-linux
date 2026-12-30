@@ -1,0 +1,7 @@
+[Unit]
+Description=MUYU post-suspend Bluetooth / pen / USB recovery
+After=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/muyu-sleep-hooks.sh post

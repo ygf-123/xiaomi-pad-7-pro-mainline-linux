@@ -1,0 +1,14 @@
+[Unit]
+Description=MUYU backlight idle blank / power key / lid daemon (touch-to-wake)
+After=systemd-udev-trigger.service muyu-early-setup.service dbus.service
+Before=muyu-desktop.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/pwrkey-daemon.py
+Restart=always
+RestartSec=1
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

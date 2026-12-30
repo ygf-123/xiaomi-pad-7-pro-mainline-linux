@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=睡眠设置
+Name[en]=Sleep Settings
+Comment=设置熄屏后自动睡眠时间，以及睡眠前自动锁屏
+Comment[en]=Set the auto-suspend delay after screen blank and lock before sleep
+Exec=/usr/local/bin/muyu-power-settings.py
+Icon=system-suspend
+Terminal=false
+Categories=Settings;SystemSettings;
+StartupNotify=true

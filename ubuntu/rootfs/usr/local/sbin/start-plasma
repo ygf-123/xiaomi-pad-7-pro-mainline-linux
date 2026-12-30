@@ -25,16 +25,22 @@ export QT_QPA_PLATFORMTHEME=kde
 export QT_ENABLE_HIGHDPI_SCALING=1
 export GDK_BACKEND=wayland
 export MOZ_ENABLE_WAYLAND=1
-export GTK_IM_MODULE=fcitx
-export QT_IM_MODULE=fcitx
-export XMODIFIERS=@im=fcitx
-export SDL_IM_MODULE=fcitx
-export LIBSEAT_BACKEND=seatd
-export XDG_SESSION_ID=c1
-export XDG_SEAT=seat0
-export XDG_VTNR=1
-export LIBSEAT_BACKEND=seatd
-export SEATD_SOCK=/run/seatd.sock
+# Wayland 下的屏幕键盘（Maliit）通过 text-input 协议直接和输入框通信；
+# 不再强制 fcitx 输入法模块（否则 Qt/GTK 应用绕过 Wayland 输入法，Maliit 键盘不会弹出）。
+unset QT_IM_MODULE GTK_IM_MODULE XMODIFIERS SDL_IM_MODULE
+if [ -d /run/systemd/system ]; then
+    # Real systemd-logind owns seat0 and DRM master; keep the session ID created by pam_systemd.
+    unset LIBSEAT_BACKEND SEATD_SOCK
+    export XDG_SESSION_ID="${XDG_SESSION_ID:-c1}"
+    export XDG_SEAT=seat0
+    export XDG_VTNR=1
+else
+    export LIBSEAT_BACKEND=seatd
+    export XDG_SESSION_ID=c1
+    export XDG_SEAT=seat0
+    export XDG_VTNR=1
+    export SEATD_SOCK=/run/seatd.sock
+fi
 # Prefer llvmpipe fallback only if needed; Mesa freedreno is native default.
 export KWIN_DRM_USE_MODIFIERS=0
 export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
@@ -50,9 +56,11 @@ chmod 1777 /tmp/.X11-unix /tmp/.ICE-unix /tmp/.XIM-unix
 pgrep -x dbus-daemon >/dev/null 2>&1 || dbus-daemon --system --fork >/dev/null 2>&1 || true
 
 # Ensure logind compatibility bridge is running on system bus for KWin LogindSession.
-if ! ps -eo args | grep -v grep | grep -q "^python3 /usr/local/sbin/muyu-logind-bridge.py$"; then
-    setsid python3 /usr/local/sbin/muyu-logind-bridge.py </dev/null >/tmp/bridge-stderr.log 2>&1 &
-    sleep 2
+if [ ! -d /run/systemd/system ]; then
+    if ! ps -eo args | grep -v grep | grep -q "^python3 /usr/local/sbin/muyu-logind-bridge.py$"; then
+        setsid python3 /usr/local/sbin/muyu-logind-bridge.py </dev/null >/tmp/bridge-stderr.log 2>&1 &
+        sleep 2
+    fi
 fi
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 # Session bus is started once by switch-desktop; wait for it to answer.
@@ -65,26 +73,31 @@ done
 # Ensure udevd is up for libinput/libudev device discovery.
 pgrep -x systemd-udevd >/dev/null 2>&1 || /usr/lib/systemd/systemd-udevd --daemon >/dev/null 2>&1 || true
 
-# Disable auto screen lock / auto suspend; keep pwrkey-daemon for backlight.
+# Disable idle auto-lock / auto suspend; keep pwrkey-daemon for backlight and
+# lock the session on system sleep (kscreenlocker's native LockOnResume).
 mkdir -p /home/ygf/.config /home/ygf/.local/share/kscreen
 cat > /home/ygf/.config/kscreenlockerrc <<'EOF'
 [Daemon]
 Autolock=false
-LockOnResume=false
+LockOnResume=true
 Timeout=0
 EOF
 
+# Keep PowerDevil DPMS disabled: a DPMS off writes bl_power=4 and makes the DRM
+# panel unprepare, so the NT36532 drm_panel_follower disables its SPI IRQ and
+# touch can no longer wake pwrkey-daemon. pwrkey-daemon owns blanking (brightness
+# only), keeping the panel prepared and the touchscreen IRQ alive.
 cat > /home/ygf/.config/powermanagementprofilesrc <<'EOF'
 [AC][DPMSControl]
-idleTime=60
+idleTime=0
 [AC][SuspendAndShutdown]
 AutoSuspendAction=0
 [Battery][DPMSControl]
-idleTime=60
+idleTime=0
 [Battery][SuspendAndShutdown]
 AutoSuspendAction=0
 [LowBattery][DPMSControl]
-idleTime=60
+idleTime=0
 [LowBattery][SuspendAndShutdown]
 AutoSuspendAction=0
 EOF
@@ -126,7 +139,7 @@ AppletOrder=3;4;5
 panelLengthMode=1
 panelVisibility=0
 lengthMode=1
-thickness=42
+thickness=68
 
 [Containments][2][Applets][3]
 immutability=1
@@ -152,11 +165,11 @@ plugin=org.kde.plasma.systemtray
 [Containments][2][Applets][5][Configuration]
 PreloadWeight=0
 [General]
-extraItems=org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications
-knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications,org.kde.plasma.keyboardindicator
+extraItems=org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications,org.kde.plasma.networkmanagement,org.kde.plasma.manage-inputmethod,org.kde.kscreen
+knownItems=org.kde.plasma.networkmanagement,org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications,org.kde.plasma.keyboardindicator,org.kde.plasma.manage-inputmethod,org.kde.kscreen
 
 [Layout][2][Group]
-thickness=42
+thickness=68
 EOF
 fi
 
@@ -168,8 +181,41 @@ LOG=/tmp/plasma.log
 : > "$LOG"
 cd /home/ygf
 
+# Wait until /dev/dri/card0 exists and is accessible to this user: on cold boot
+# udev grants the video group asynchronously and kwin started too early fails with
+# "failed to open drm device at /dev/dri/card0" -> black screen, touch unusable.
+for i in $(seq 1 120); do
+    if [ -e /dev/dri/card0 ] && [ -r /dev/dri/card0 ] && [ -w /dev/dri/card0 ]; then
+        break
+    fi
+    sleep 0.25
+done
+
+# Configure Maliit on-screen keyboard: English + Simplified Chinese (Pinyin).
+# Default to English so the lock-screen password is typed literally; tap the
+# language key (bottom-left, second key) to switch to Chinese Pinyin.
+if command -v gsettings >/dev/null 2>&1; then
+    if [ "$(gsettings get org.maliit.keyboard.maliit enabled-languages 2>/dev/null)" != "['en', 'zh-hans']" ]; then
+        gsettings set org.maliit.keyboard.maliit enabled-languages "['en', 'zh-hans']" >/dev/null 2>&1 || true
+    fi
+    if [ "$(gsettings get org.maliit.keyboard.maliit active-language 2>/dev/null)" != "'en'" ] && [ "$(gsettings get org.maliit.keyboard.maliit active-language 2>/dev/null)" != "'zh-hans'" ]; then
+        gsettings set org.maliit.keyboard.maliit active-language 'en' >/dev/null 2>&1 || true
+    fi
+    # 关闭自动首字母大写：锁屏密码是全小写，首字母被自动大写会导致解锁失败。
+    if [ "$(gsettings get org.maliit.keyboard.maliit auto-capitalization 2>/dev/null)" != "false" ]; then
+        gsettings set org.maliit.keyboard.maliit auto-capitalization false >/dev/null 2>&1 || true
+    fi
+fi
+# Enlarge the Chinese candidate ribbon (upstream 0.5*keyHeight is too small at scale=2).
+/usr/local/sbin/muyu-maliit-fixes.sh >>/tmp/maliit-fixes.log 2>&1 || true
+# System tray QML patch: drag & drop icon order / hide-show (backup kept as *.orig-muyu-tray).
+/usr/local/sbin/muyu-tray-dnd.sh >>/tmp/tray-dnd.log 2>&1 || true
 # Launch KWin Wayland directly on physical DRM (must not inherit WAYLAND_DISPLAY/DISPLAY).
-setsid env -u WAYLAND_DISPLAY -u DISPLAY /usr/bin/kwin_wayland --drm --socket wayland-0 --xwayland >>"$LOG" 2>&1 &
+# Strip any inherited fcitx IM variables for KWin/lock screen as well; the system
+# on-screen keyboard is Maliit, launched and managed by KWin via --inputmethod.
+# Do NOT set KWIN_IM_SHOW_ALWAYS=1: it forces Maliit to pop up even with the
+# magnetic/Bluetooth physical keyboard attached (muyu-vkbd-guard.py handles it).
+setsid env -u WAYLAND_DISPLAY -u DISPLAY -u QT_IM_MODULE -u GTK_IM_MODULE -u XMODIFIERS -u SDL_IM_MODULE /usr/bin/kwin_wayland --drm --socket wayland-0 --xwayland --inputmethod /usr/bin/maliit-keyboard >>"$LOG" 2>&1 &
 KWIN_PID=$!
 
 # Wait for wayland socket and any Xwayland X socket to come up.
@@ -190,10 +236,8 @@ echo "Xwayland display=$DISPLAY" >>/tmp/start-plasma.log
 # Export environment to D-Bus activation so kded5/plasmashell/plugins inherit it.
 dbus-update-activation-environment --all >/dev/null 2>&1 || true
 
-# Start Fcitx5 Chinese input method (Pinyin) before Plasma apps.
-if ! pgrep -x fcitx5 >/dev/null 2>&1; then
-    setsid /usr/bin/fcitx5 -d --replace >>/tmp/fcitx5.log 2>&1 || true
-fi
+# 屏幕键盘使用 Maliit 拼音输入（见 --inputmethod），不再启动 Fcitx5，避免输入法冲突和 Wayland 诊断弹窗。
+
 
 # Start kded5 and plasmashell directly (no ksmserver/session restore complexity).
 if ! pgrep -x kded5 >/dev/null 2>&1; then
@@ -203,16 +247,37 @@ sleep 1
 if ! pgrep -x plasmashell >/dev/null 2>&1; then
     setsid /usr/bin/plasmashell >>/tmp/plasmashell.log 2>&1 &
 fi
+
+# StatusNotifierWatcher (kded module) is required for SNI tray icons (QQ, etc.).
+# kded5 autoload metadata is missing on this image, so load it explicitly.
+(
+    for i in $(seq 1 30); do
+        if /usr/bin/qdbus org.kde.kded5 /kded loadModule statusnotifierwatcher >>/tmp/start-plasma.log 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+) &
 # Global shortcut daemon for Alt+Tab / shortcuts etc.
 if ! pgrep -x kglobalaccel5 >/dev/null 2>&1; then
     (setsid /usr/bin/kglobalaccel5 >/dev/null 2>&1 &)
 fi
 
-# Auto-show touch keyboard when text fields gain focus.
-if [ -x /usr/local/sbin/muyu-kbd-auto.py ] || [ -f /usr/local/sbin/muyu-kbd-auto.py ]; then
-    if ! pgrep -f "/usr/local/sbin/muyu-kbd-auto.py" >/dev/null 2>&1; then
-        setsid /usr/bin/python3 /usr/local/sbin/muyu-kbd-auto.py >>/tmp/kbd-auto.log 2>&1 &
-    fi
+# 旧的自研触摸键盘（touch-kbd.py / muyu-kbd-auto.py）已停用，改用 KWin 拉起的 Maliit 屏幕键盘。
+# Suppress auto-popup when a physical keyboard is present; run-kbd still forces it manually.
+if ! systemctl is-active --quiet muyu-vkbd-guard.service && ! pgrep -f "muyu-vkbd-guard.py" >/dev/null 2>&1; then
+    setsid env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+        python3 /usr/local/sbin/muyu-vkbd-guard.py >>/tmp/vkbd-guard.err 2>&1 &
+fi
+
+# Focus Pen UI: hidden-tray battery icon (SNI) + top-center attach popup.
+if ! pgrep -f "^/usr/bin/python3 /usr/local/bin/muyu-pen-ui.py" >/dev/null 2>&1; then
+    setsid /usr/bin/python3 /usr/local/bin/muyu-pen-ui.py </dev/null >>/tmp/muyu-pen-ui.err 2>&1 &
+fi
+
+# Tray icon order persistence helper (loopback HTTP store used by the patched tray QML).
+if ! pgrep -f "^/usr/bin/python3 /usr/local/bin/muyu-tray-order.py" >/dev/null 2>&1; then
+    setsid /usr/bin/python3 /usr/local/bin/muyu-tray-order.py </dev/null >>/tmp/muyu-tray-order.log 2>&1 &
 fi
 
 # Require password unlock at every boot (screen locker only; no autolock/suspend).
@@ -236,6 +301,11 @@ PYEOF
         sleep 1
     done
 ) &
+
+# Hermes gateway auto-start + keepalive without systemd.
+if ! pgrep -f "^/bin/bash /usr/local/sbin/muyu-hermes-autostart.sh$" >/dev/null 2>&1; then
+    setsid /usr/local/sbin/muyu-hermes-autostart.sh </dev/null >/dev/null 2>&1 &
+fi
 
 # Keep start-plasma process alive alongside kwin (so session lifetime is tracked).
 wait "$KWIN_PID" 2>/dev/null || true

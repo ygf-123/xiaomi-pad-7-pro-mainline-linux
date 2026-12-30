@@ -1,43 +1,50 @@
 #!/bin/bash
 # Start PipeWire + pipewire-pulse + WirePlumber (ALSA/UCM profile) without systemd.
-# Idempotent: cleans stale instances and restarts pipewire-pulse if it lost sync.
+# Runs as desktop user ygf so KDE/PulseAudio clients on /run/user/1000 can connect.
+# Idempotent: cleans stale instances and restarts if the ALSA sink is missing.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-export HOME=/root
-export XDG_RUNTIME_DIR=/run/user/0
-export PIPEWIRE_RUNTIME_DIR=/run/user/0
-export XDG_CONFIG_HOME=/root/.config
-export XDG_DATA_DIRS=/usr/local/share:/usr/share
-export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/0/bus
-export PULSE_SERVER=unix:/run/user/0/pulse/native
 
-mkdir -p /run/user/0
-chmod 700 /run/user/0
-if [ ! -S /run/user/0/bus ]; then
-    dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 || true
+if [ "$(id -u)" = "0" ]; then
+    mkdir -p /run/user/1000
+    chown ygf:ygf /run/user/1000 2>/dev/null || true
+    chmod 700 /run/user/1000
+    # Fast path: ygf-owned stack already has an ALSA sink.
+    if runuser -u ygf -- env HOME=/home/ygf USER=ygf XDG_RUNTIME_DIR=/run/user/1000 PATH="$PATH" pactl list sinks short 2>/dev/null | grep -q alsa_output; then
+        exit 0
+    fi
+    # Kill old root-owned or half-dead instances before switching to ygf.
+    for name in wireplumber pipewire-pulse pipewire; do
+        for p in $(pgrep -x "$name"); do kill -9 "$p" 2>/dev/null || true; done
+    done
+    rm -f /tmp/pipewire.log /tmp/pipewire-pulse.log /tmp/wireplumber.log
+    rm -rf /run/user/1000/pipewire-0 /run/user/1000/pipewire-0.lock /run/user/1000/pulse
+    if [ ! -S /run/user/1000/bus ]; then
+        runuser -u ygf -- env HOME=/home/ygf USER=ygf XDG_RUNTIME_DIR=/run/user/1000 dbus-daemon --session --fork --address=unix:path=/run/user/1000/bus >/dev/null 2>&1 || true
+    fi
+    exec runuser -u ygf -- env HOME=/home/ygf USER=ygf LOGNAME=ygf \
+        XDG_RUNTIME_DIR=/run/user/1000 XDG_CONFIG_HOME=/home/ygf/.config XDG_DATA_HOME=/home/ygf/.local/share \
+        XDG_DATA_DIRS=/usr/local/share:/usr/share DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+        PIPEWIRE_RUNTIME_DIR=/run/user/1000 PULSE_SERVER=unix:/run/user/1000/pulse/native \
+        PATH="$PATH" /usr/local/sbin/muyu-audio-server
 fi
 
-if ! pgrep -x systemd-udevd >/dev/null; then
-    /usr/lib/systemd/systemd-udevd --daemon >/dev/null 2>&1 || true
-fi
+# Wait for sound card (ADSP/setup-audio may still be probing).
+for i in $(seq 1 60); do
+    [ -d /sys/class/sound/card0 ] && break
+    sleep 0.5
+done
 
-# Fast path: everything already up and alsa sink visible via Pulse API.
 if pgrep -x pipewire >/dev/null && pgrep -x pipewire-pulse >/dev/null && pgrep -x wireplumber >/dev/null; then
     if pactl list sinks short 2>/dev/null | grep -q alsa_output; then
         exit 0
     fi
 fi
 
-# Clean restart of the audio stack.
 for name in wireplumber pipewire-pulse pipewire; do
-    for p in $(pgrep -x "$name"); do kill -9 "$p" 2>/dev/null || true; done
+    for p in $(pgrep -u "$(id -u)" -x "$name"); do kill -9 "$p" 2>/dev/null || true; done
 done
 sleep 1
 
-for f in /sys/class/sound/*/uevent; do
-    echo add > "$f" 2>/dev/null || true
-done
-
-# Apply UCM verb + enable devices once before PipeWire grabs the card.
 alsaucm -c hw:0 set _verb HiFi set _enadev Speaker set _enadev Mic >/dev/null 2>&1 || true
 
 setsid /usr/bin/pipewire </dev/null >/tmp/pipewire.log 2>&1 &
@@ -46,7 +53,6 @@ setsid /usr/bin/pipewire-pulse </dev/null >/tmp/pipewire-pulse.log 2>&1 &
 sleep 1
 setsid /usr/bin/wireplumber -c /etc/muyu/wireplumber-alsa-only.conf </dev/null >/tmp/wireplumber.log 2>&1 &
 
-# Wait up to 12s for ALSA sink to appear.
 for i in $(seq 1 24); do
     if pactl list sinks short 2>/dev/null | grep -q alsa_output; then
         break

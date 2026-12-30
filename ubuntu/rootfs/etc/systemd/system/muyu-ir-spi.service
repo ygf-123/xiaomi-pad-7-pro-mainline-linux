@@ -1,0 +1,11 @@
+[Unit]
+Description=Load muyu-ir-spi infrared remote module
+After=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '/sbin/modprobe muyu-ir-spi || true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+[Unit]
+Description=Hermes Agent gateway autostart (domestic mirrors)
+Wants=network-online.target
+After=network-online.target muyu-timesync.service
+
+[Service]
+Type=simple
+User=ygf
+Group=ygf
+Environment=HOME=/home/ygf
+Environment=USER=ygf
+Environment=LOGNAME=ygf
+Environment=SHELL=/bin/bash
+Environment=PATH=/home/ygf/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=UV_PYTHON_INSTALL_MIRROR=https://registry.npmmirror.com/-/binary/python-build-standalone
+Environment=npm_config_registry=https://registry.npmmirror.com
+ExecStart=/usr/local/sbin/muyu-hermes-autostart.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

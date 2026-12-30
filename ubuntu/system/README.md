@@ -1,21 +1,28 @@
 # 用户态文件（Rootfs Overlay）说明
 
-所有脚本运行环境：Ubuntu 24.04 arm64，**无 systemd**（PID 1 是 initramfs 的 `/bin/sh /init`，随后 chroot 执行 `/sbin/muyu-init`）。
-桌面会话用户 `ygf`（uid 1000），运行时目录 `/run/user/1000`，会话总线 `unix:path=/run/user/1000/bus`。root 负责硬件守护。
+运行环境：**Ubuntu 24.04.5 LTS (noble) arm64 + KDE Plasma 5.27 Wayland**，**systemd PID 1**（2026-12-30 起；旧无 systemd 启动脚本 `/sbin/muyu-init` 保留作回滚）。桌面会话用户 `ygf`（uid 1000，运行时目录 `/run/user/1000`，会话总线 `unix:path=/run/user/1000/bus`），root 负责硬件守护（由 systemd 单元管理）。
 
-**2026-12-28 07:52 已从平板实机完整拉取全部最终版本**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)：
+**2026-12-30 已与设备实机逐文件比对并同步**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)，共 **108 个文件**（`SHA256SUMS` 校验通过，自身除外）。
 
 ```
 rootfs/
-├── SHA256SUMS                      # 53 个文件的校验值（与设备一致，自身除外）
-├── sbin/muyu-init                  # 启动总入口
-├── usr/local/bin/                  # 15 个：pwrkey-daemon.py、touch-kbd.py、run-kbd、start-desktop、
-│                                   #       改用脚本、辅助工具（细节见下表）
-├── usr/local/sbin/                 # 14 个：switch-desktop、start-plasma、muyu-plasma-postsetup、
-│                                   #       logind 桥、电源动作、音频/蓝牙、键盘认证、poweroff/reboot 等
+├── SHA256SUMS                      # 108 项校验值（与设备一致）
+├── sbin/muyu-init                  # 旧无 systemd 启动入口（仅回滚用）
+├── etc/systemd/system/             # 16 个 muyu-* 单元 + systemd-suspend.service.d/90-muyu-hooks.conf
+├── etc/systemd/logind.conf.d/99-muyu.conf
+├── etc/tmpfiles.d/muyu.conf
+├── etc/pam.d/{kde,runuser} + etc/security/pam_env_muyu.conf
+├── etc/udev/rules.d/               # drm / uinput / ssc-sensors / xiaomi-focus-pen
+├── etc/NetworkManager/conf.d/      # WiFi DNS 与 usb0 忽略规则
+├── etc/apt/                        # 源配置（no-snapd、Chrome 源、代理探测）
+├── etc/{dbus-1,udhcpc,muyu}/       # logind 桥授权、udhcpc 脚本、默认桌面/笔 MAC 等
+├── etc/{hostname,udhcpd.conf}
+├── home/ygf/.config/               # kdedrc / kwinrulesrc / muyu-power.conf / plasma appletsrc
+├── usr/local/bin/                  # 21 个：电源、焦点笔、屏幕键盘、启动器、MiAuth token 等
+├── usr/local/sbin/                 # 22 个：桌面会话、睡眠钩子、托盘补丁、systemd 辅助脚本等
 ├── usr/local/share/muyu-audio/     # ALSA 拓扑片段
-├── usr/share/applications/         # 7 个 muyu-*.desktop
-└── etc/                            # udev / apt / pam / NetworkManager / dbus / udhcpc / muyu 配置
+├── usr/local/share/muyu/tray-dnd/  # 托盘拖拽排序 QML 补丁（7 个文件）
+└── usr/share/applications/         # 10 个 muyu-*.desktop
 ```
 
 ## 安装方法
@@ -24,6 +31,7 @@ rootfs/
 
 ```bash
 cp -a ubuntu/rootfs/. /            # 保留权限位；覆盖 /sbin/muyu-init 等
+systemctl daemon-reload            # 设备上执行，重载单元
 # 需要时重算校验： cd / && sha256sum -c /path/to/rootfs/SHA256SUMS
 ```
 
@@ -31,78 +39,123 @@ cp -a ubuntu/rootfs/. /            # 保留权限位；覆盖 /sbin/muyu-init �
 
 ## 全部文件对照表
 
-| 设备路径 | 作用 |
+### systemd 单元（`etc/systemd/system/`）
+
+| 单元 | 作用 |
 | --- | --- |
-| `/sbin/muyu-init` | 启动总入口：挂载、设备权限、清理运行时、root 硬件守护（电源/键盘认证/音频/蓝牙）、`runuser -u ygf` 启动桌面 |
-| **usr/local/bin** | |
-| `pwrkey-daemon.py` | 60s 空闲熄屏、合盖锁屏（`SW_LID`）、键盘背光 `nanosic::kbd_backlight` 联动、电源键切换 |
-| `touch-kbd.py` | 自研 uinput 屏幕键盘 v2（4 行大按键、123/符号页、中英切换、退格长按连发、socket 切换） |
-| `run-kbd` | 任务栏图标入口：向 `/run/user/1000/touch-kbd.sock` 发 `user-toggle`，无实例时拉起键盘 |
+| `muyu-early-setup.service` | 开机早期权限/shadow 组/uevent replay（替代旧 `muyu-init` 前段） |
+| `muyu-timesync.service` | 开机恢复时间戳并用 HTTP Date 校准（RTC 不可写） |
+| `muyu-net.service` + `muyu-udhcpd.service` | WiFi/NM/dhcp 初始化；`usb0` 172.16.42.1/24 及 DHCP 租约（SSH 生命线） |
+| `pwrkey-daemon.service` | 电源/熄屏/合盖/自动睡眠/睡前锁屏守护（见下） |
+| `setup-audio.service` + `muyu-audio-server.service` | ALSA 拓扑与 AudioReach/PipeWire 音频栈 |
+| `muyu-pen-charger-lite.service` | 焦点笔磁吸 Qi 反充管理 |
+| `focus-pen-ble.service` | 焦点笔 BLE L2CAP ATT 压感/侧键桥接 |
+| `muyu-pen-auto-connect.service` | 吸附自动重连/扫描焦点笔（`pen_hall3` 边沿） |
+| `muyu-kbd-auth.service` | 看门狗：等 `/dev/nanosic_auth` + `/dev/tee0` 后重启 `xiaomi_devauth` |
+| `muyu-ir-spi.service` | 红外 SPI 准备（未验证） |
+| `muyu-hermes-autostart.service` | Hermes Agent 网关自启保活 |
+| `muyu-vkbd-guard.service` | 物理键盘存在时抑制 Maliit 自动弹出（`User=ygf`，`Restart=always`） |
+| `muyu-desktop.service` | 启动桌面会话（`start-desktop` → `switch-desktop` → `start-plasma`） |
+| `muyu-resume.service` | `Type=oneshot`，唤醒后同步执行 `muyu-sleep-hooks.sh post` |
+| `systemd-suspend.service.d/90-muyu-hooks.conf` | 挂起前 `ExecStartPre=muyu-sleep-hooks.sh pre`，挂起后 `ExecStartPost=systemctl --no-block start muyu-resume.service` |
+| `logind.conf.d/99-muyu.conf` | Power/Suspend/Hibernate/Lid 键全 `ignore`，交给 `pwrkey-daemon` |
+
+### `usr/local/bin`
+
+| 文件 | 作用 |
+| --- | --- |
+| `pwrkey-daemon.py` | 60s 空闲熄屏（只写背光，摸屏/按键即亮）；电源键切换；合盖锁屏；键盘背光联动；黑屏达 `muyu-power.conf` 的 `auto_suspend_minutes` 后自动 `systemctl suspend` 进真 `s2idle`，`lock_on_suspend=true` 时先调 KDE 锁屏并等真实 greeter + `LockedHint=yes` + settle 3s 才挂起；用 `setpriv` 调会话总线（避免 `runuser` 新建 logind 会话导致 KWin 丢 DRM master 黑屏）；写 `/run/muyu-fake-sleep-bl` 供唤醒恢复背光 |
+| `muyu-power-settings.py` | 应用菜单「睡眠设置」：熄屏后自动睡眠分钟数 + 睡前自动锁屏开关，读写 `~/.config/muyu-power.conf` |
+| `focus_pen_ble.py` | 焦点笔 BLE L2CAP ATT 桥接（压感/侧键，`/etc/muyu/pen_mac` 保存 MAC） |
+| `muyu-pen-auto-connect.py` | 吸附边沿触发重连或 BLE 扫描写 MAC，重启 `focus-pen-ble` |
+| `muyu-pen-charger-lite.py` | 磁吸 Qi 反充守护（修复 `pen_soc=255` 误关；写 `/run/muyu-pen-charger.json`） |
+| `muyu-pen-ui.py` `muyu-pen-popup.py` | 托盘电量图标（SNI Passive）+ 顶部吸附充电弹窗（GTK3） |
+| `muyu-tray-order.py` | 托盘顺序持久化服务（`127.0.0.1:38765/order` → `~/.config/muyu-tray-order.json`） |
+| `run-kbd` | 任务栏屏幕键盘图标：KWin `VirtualKeyboard` D-Bus 切换 Maliit 显隐（手动弹出写 600s 宽限） |
 | `start-desktop` | `runuser -u ygf -- /usr/local/sbin/switch-desktop "$DESKTOP"` |
-| `muyu-net` | WiFi/NM/dhcp/resolv 初始化与时间同步入口 |
-| `wifi-connect` | 命令行连接 WiFi（`wifi-connect <SSID> <密码>`） |
-| `muyu-timesync` | 时间同步（RTC 回退/网络校时） |
+| `muyu-net` `wifi-connect` | WiFi/NM/dhcp/resolv 初始化与命令行连 WiFi |
+| `muyu-timesync` | 时间同步（`/var/lib/muyu-time` + HTTP Date） |
 | `muyu-ir` | 红外发射控制（consumer IR） |
-| `muyu-pen-charger-lite.py` | 手写笔充电管理 |
 | `muyu-reboot-android-gui` `boot-android` | 切回 Slot A 重启进入 HyperOS |
+| `run-phosh` `weston-run` | 备用 Phosh / Weston 桌面入口（当前默认 KDE） |
 | `run-browser` `run-edit` `run-files` | 桌面启动器包装（Chrome / 编辑器 / 文件管理器） |
 | `xiaomi_devauth` | MiAuth 离线 token 计算（aarch64 ELF，经 `/dev/nanosic_auth` 对接内核；需 `/lib/firmware/devauth.mbn`） |
-| **usr/local/sbin** | |
-| `switch-desktop` | 启动 KDE 会话前准备（ygf 环境、单会话总线、清理残留 socket、选 Xwayland 显示号） |
-| `start-plasma` | 拉起 kwin_wayland/kded5/plasmashell/fcitx5/键盘保活/开机锁屏 |
+| `touch-kbd.py` | 旧自研 uinput 屏幕键盘（**已停用**，仅存档） |
+
+### `usr/local/sbin`
+
+| 文件 | 作用 |
+| --- | --- |
+| `switch-desktop` | 启动桌面会话前准备（ygf 环境、单会话总线、清理残留 socket、选 Xwayland 显示号） |
+| `start-plasma` | 拉起 `kwin_wayland --inputmethod /usr/bin/maliit-keyboard`、plasmashell、kded5、kde-power-service、`muyu-pen-ui.py`、`muyu-tray-order.py`、`muyu-tray-dnd.sh`、`muyu-maliit-fixes.sh`、`muyu-lock-on-boot.py`，显式加载 kded `statusnotifierwatcher`；写 `kscreenlockerrc`（`Autolock=false / LockOnResume=true / Timeout=0`）；不再启动 fcitx5 |
 | `muyu-plasma-postsetup` | 240% 缩放、主题、任务栏等 Plasma 配置下发 |
-| `muyu-logind-bridge.py` | root 运行的 `org.freedesktop.login1` 兼容桥：电源方法 + `Session.TakeDevice` 把 DRM/输入 fd 交给 KWin |
-| `muyu-kbd-auto.py` | 屏幕键盘保活守护（不再按焦点自动弹出） |
-| `muyu-lock-on-boot.py` | 开机后等待 KDE screensaver 就绪并 `Lock()`（`/etc/muyu/no-boot-lock` 可临时禁用） |
-| `muyu-kbd-auth` | 看门狗：等 `/dev/nanosic_auth` + `/dev/tee0` 后重启 `xiaomi_devauth` |
+| `muyu-logind-bridge.py` | 旧无 systemd 时的 `org.freedesktop.login1` 兼容桥（systemd 下不再启动，回滚用） |
+| `muyu-kde-power-service.py` | 实现 `org.kde.Shutdown`（开始菜单关机/重启） |
+| `muyu-lock-on-boot.py` | 开机后等 KDE screensaver 就绪并 `Lock()`（`/etc/muyu/no-boot-lock` 可临时禁用） |
+| `muyu-vkbd-guard.py` | 物理键盘检测与 KWin `VirtualKeyboard.active` 抑制 |
+| `muyu-maliit-fixes.sh` | 幂等放大 Maliit 中文候选栏；隐藏 4 个托盘 applet 的 QML status 省空间 |
+| `muyu-sleep-hooks.sh` | 睡眠前后钩子：`pre` 停笔桥/关蓝牙/解绑 `888000.serial`；`post` 恢复背光、重绑 UART、蓝牙 power on、重启笔桥、恢复 `usb0` |
+| `muyu-tray-dnd.sh` | 幂等覆盖安装 `usr/local/share/muyu/tray-dnd/` 的 QML 补丁（原文件备份 `.orig-muyu-tray`） |
+| `muyu-early-setup.sh` `muyu-net-systemd.sh` `muyu-hermes-autostart.sh` | systemd 迁移后的早期设置/网络/Hermes 启动辅助脚本 |
+| `muyu-wifi-watchdog.py` | wpa_supplicant + udhcpc WiFi 兜底（当前未运行，备用） |
+| `muyu-kbd-auto.py` | 旧自研键盘保活（**已停用**，仅存档） |
+| `muyu-kbd-auth` | MiAuth token 看门狗 |
 | `muyu-power-action.sh` | 开始菜单 关机/重启/睡眠 动作实现 |
-| `muyu-audio-server` `setup-audio` | Audioreach/Q6APM 音频服务与 ALSA 配置 |
+| `muyu-audio-server` `setup-audio` | AudioReach/Q6APM 音频服务与 ALSA 配置 |
 | `muyu-bt-start` `muyu-bt-resume.py` | 蓝牙固件加载与恢复 |
-| `poweroff` `reboot` | sysrq 安全落盘 + busybox 强关机/重启，并记录 `/var/lib/muyu-time` |
-| **usr/share** | |
-| `applications/muyu-{touch-kbd,shutdown,reboot,suspend,terminal,keyboard,android}.desktop` | 任务栏/开始菜单/桌面启动器 |
-| `muyu-audio/50-muyu-q6apm.conf` | ALSA 拓扑引用片段 |
-| **etc** | |
-| `udev/rules.d/99-muyu-uinput.rules` | `/dev/uinput` 0666 |
-| `udev/rules.d/99-muyu-drm.rules` | `card0`/`renderD128` → video 组 660 |
-| `udev/rules.d/81-muyu-ssc-sensors.rules` | 传感器 SSC 代理与加速度计安装矩阵 |
-| `apt/apt.conf.d/99proxy` | 指向电脑代理 `172.16.42.3:3129`（HTTPS CONNECT） |
-| `apt/detect-proxy.sh` `apt/sources.list.d/google-chrome.sources` | 代理探测 / Chrome 官方 arm64 源 |
-| `apt/preferences.d/no-snapd` | 屏蔽 snapd（优先级 -1） |
-| `pam.d/kde` | 走 `common-*`（`common-auth` 必须去掉 `pam_unix.so nullok` 才禁止空密码） |
-| `NetworkManager/conf.d/90-muyu-wifi.conf` `99-muyu-unmanaged.conf` | NM DNS 策略 + 忽略 `usb0`/`dummy0` |
-| `dbus-1/system.d/muyu-logind-bridge.conf` | 允许 root 桥 own `org.freedesktop.login1` |
-| `udhcpc/default.script` | busybox dhcp 客户端脚本 |
-| `muyu/default-desktop` `muyu/phoc.ini` `muyu/wireplumber-alsa-only.conf` | 默认桌面选择（`kde`）、Phosh 配置、WirePlumber 纯 ALSA 配置 |
+| `poweroff` `reboot` | 安全落盘关机/重启，并记录 `/var/lib/muyu-time` |
+
+### 配置与其他
+
+| 设备路径 | 作用 |
+| --- | --- |
+| `home/ygf/.config/kdedrc` | `[Module] statusnotifierwatcher=true`（QQ 等 SNI 托盘必需） |
+| `home/ygf/.config/kwinrulesrc` | 焦点笔充电弹窗的顶部无边框规则（`[penpopup]`） |
+| `home/ygf/.config/muyu-power.conf` | `auto_suspend_minutes=5`、`lock_on_suspend=true` |
+| `home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc` | 面板布局：`AppletOrder=3;4;5;7;8`（显示桌面最右）、托盘 `shownItems`/`hiddenItems`、thickness 42 |
+| `etc/pam.d/runuser` + `etc/security/pam_env_muyu.conf` | 给 `runuser` 注入 `XDG_SEAT=seat0`/`XDG_VTNR=1`/`XDG_SESSION_TYPE=wayland` 等，让 logind 建立真实 Wayland 会话 |
+| `etc/pam.d/kde` | 走 `common-*`（`common-auth` 须去掉 `pam_unix.so nullok` 禁止空密码） |
+| `etc/udev/rules.d/99-muyu-drm.rules` | `card0`/`renderD128` → video 组 660 |
+| `etc/udev/rules.d/99-muyu-uinput.rules` | `/dev/uinput` 0666 |
+| `etc/udev/rules.d/81-muyu-ssc-sensors.rules` | 传感器 SSC 代理与加速度计安装矩阵 |
+| `etc/udev/rules.d/99-xiaomi-focus-pen.rules` | 焦点笔设备权限 |
+| `etc/dbus-1/system.d/muyu-logind-bridge.conf` | 允许 root 桥 own `org.freedesktop.login1`（回滚路径） |
+| `etc/NetworkManager/conf.d/90-muyu-wifi.conf` `99-muyu-unmanaged.conf` | NM DNS 策略 + 忽略 `usb0`/`dummy0` |
+| `etc/apt/preferences.d/no-snapd` `sources.list.d/google-chrome.sources` `apt/detect-proxy.sh` | 屏蔽 snapd、Chrome 源、代理探测（旧的 `99proxy` 已移除，平板直连国内镜像） |
+| `etc/udhcpc/default.script` `etc/udhcpd.conf` | DHCP 客户端脚本与 `usb0` 服务端配置 |
+| `etc/muyu/default-desktop` `pen_mac` `phoc.ini` `wireplumber-alsa-only.conf` | 默认桌面 `kde`、焦点笔 MAC `<笔MAC>`、Phosh 配置、WirePlumber 纯 ALSA 配置 |
+| `usr/share/applications/muyu-*.desktop` | 10 个启动器：终端/关机/重启/睡眠/键盘/Android/睡眠设置/touch-kbd/phosh/weston |
 
 ## 未纳入 overlay 的设备端配置
 
-- **用户桌面配置**（任务栏厚度 42、240% 缩放、收藏菜单、桌面图标）：位于 `/home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc`、`/home/ygf/.config/kcminputrc` 等，随 `images/ubuntu-muyu-rootfs.tar.gz` 一起提供，未单独拆出。
-- **WiFi 凭据**：`/etc/wpa_supplicant.conf`、`/etc/NetworkManager/system-connections/*.nmconnection` 含明文 PSK，**故意不放进仓库**。
+- **用户桌面其余配置**（任务栏、收藏菜单等）与完整 `/home/ygf/.config`：仅入库 4 个关键文件，其余随 `images/ubuntu-muyu-rootfs.tar.gz` 提供。
+- **WiFi 凭据**：`/etc/NetworkManager/system-connections/*.nmconnection` 含明文 PSK，**故意不放进仓库**。
 - **固件**：`/lib/firmware/devauth.mbn` 等来自原厂分区备份，不入库。
 - `/etc/pam.d/common-auth`：请在 Ubuntu 默认文件上手工删除 `nullok`，不要直接用 overlay 覆盖整份 PAM 配置。
+- **用户级 systemd mask**：`/home/ygf/.config/systemd/user/{pipewire,pipewire-pulse,wireplumber}.service -> /dev/null`，避免与 `muyu-audio-server` 抢 socket（仅文档记录，不入库）。
 
 ## 关键行为说明
 
-### pwrkey-daemon.py（root 运行）
-- 监听所有 `/dev/input/event*`；60 秒无输入 → 屏幕背光（`/sys/class/backlight/*/brightness`）与键盘背光（`/sys/class/leds/nanosic::kbd_backlight/brightness`）写 0；
-- 电源键（`KEY_POWER`）切换熄屏/亮屏；任意键/触摸/鼠标唤醒；
-- 霍尔合盖：读 `EV_SW / SW_LID`（code 0，val 1 合盖 / 0 开盖）。合盖时熄屏 + 熄键盘背光 + `runuser -u ygf ... qdbus org.kde.screensaver /ScreenSaver Lock`，期间忽略普通输入；开盖恢复原来的亮度（屏幕默认 500，键盘 50）；
-- 日志：`/tmp/pwrkey-lid.log`、`/tmp/pwrkey-lock.log`。
+### pwrkey-daemon.py（root，systemd 托管）
+- 监听所有 `/dev/input/event*`；60 秒无输入 → 屏幕背光与键盘背光写 0；电源键切换熄屏/亮屏；任意键/触摸/鼠标唤醒；合盖 `SW_LID` 熄屏 + 调 KDE 锁屏并忽略普通输入；
+- 黑屏达到 `muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟）后自动 `systemctl --no-block suspend` 进真 `s2idle`；睡前若 `lock_on_suspend=true`，先用 `setpriv` 以 ygf 身份调 `org.kde.screensaver /ScreenSaver Lock`，等真实 `kscreenlocker_greet` 进程 + `LockedHint=yes` + settle 3s 再挂起（见 `STATUS.md` §2.22/§2.23）；
+- 唤醒后由 `muyu-resume.service` 恢复背光，daemon 检测到背光恢复即重置计时；日志 `/tmp/pwrkey-lid.log`、`/tmp/pwrkey-lock.log`、`/tmp/pwrkey-autosuspend.log`。
 
-### touch-kbd.py（ygf 运行）
-- GTK4 + XWayland 窗口 + uinput（`MUYU-TouchKBD2`）虚拟键盘；同时读真实触摸屏 event 做命中；
-- 4 行大按键 + 中文标点条 + `123/ABC` 分页 + `中/英` 切换 + 退格长按连发；
-- unix socket `/run/user/1000/touch-kbd.sock` 命令：`status`、`user-toggle`、`user-show`、`user-hide`、`hide`/`show`（由 `run-kbd` 任务栏图标调用 `user-toggle`）；
-- 坐标表写入 `/tmp/touch-kbd-buttons.json`，日志 `/tmp/touch-kbd.log`。
+### 屏幕键盘：KWin + Maliit
+- `start-plasma` 用 `kwin_wayland --inputmethod /usr/bin/maliit-keyboard` 把 Maliit（2.3.1）作为 Wayland 系统输入法，预置 `en`、`zh-hans`；
+- 任务栏图标 → `run-kbd`，经 KWin `VirtualKeyboard` D-Bus 切换；接物理键盘时 `muyu-vkbd-guard` 自动抑制；
+- 点按重复字符（`8`→`88`）由内核补丁 0042 修复（`STATUS.md` §2.9）。
 
-### muyu-logind-bridge.py（root 运行）
-- 自实现 `org.freedesktop.login1` 的电源/会话方法（无 systemd）；
-- `Session.TakeDevice(major, minor)` 打开 `/dev/dri/card0` 等设备并以 UnixFd 返回给 ygf 的 KWin（解决非 root 无法拿 DRM master 的问题），fd 约 1.5 秒后关闭。
+### 焦点笔
+- `focus-pen-ble.service` 常驻，用 `/etc/muyu/pen_mac` 直连；`muyu-pen-auto-connect` 监听 `pen_hall3` 吸附边沿重连或扫描；`muyu-pen-charger-lite` 管 Qi 反充并写状态 JSON；`muyu-pen-ui.py` 显示托盘电池图标并触发顶部弹窗。
+
+### 睡眠钩子（`muyu-sleep-hooks.sh`）
+- `pre`：`flock` 互斥，停笔桥，`bluetoothctl power off` 成功后解绑 `888000.serial`（避免 `qca_suspend -110`；超时则交给内核补丁 0044 兜底）；
+- `post`（由 `muyu-resume.service` 在独立 cgroup 同步执行）：先从 `/run/muyu-fake-sleep-bl` 恢复背光，再重绑 UART、等 `hci0` 后 `bluetoothctl power on`、重启笔桥；若 USB gadget `g1` UDC 非 `configured` 则重置 `dwc3-qcom` 并恢复 `usb0 172.16.42.1/24`。
 
 ## 安装后检查
 
-1. `/sbin/muyu-init` 以 root 启动 `pwrkey-daemon.py`、`muyu-logind-bridge.py`、`muyu-kbd-auth`，并 `runuser -u ygf` 启动桌面；
-2. `/usr/local/sbin/start-plasma` 拉起 `kwin_wayland`、`plasmashell`、`fcitx5`，随后 `muyu-kbd-auto.py`、`muyu-lock-on-boot.py`；
-3. `getent passwd ygf` 存在且属于 `sudo,input,audio,video,render` 组，密码与 root 相同；
-4. 桌面会话环境：`XDG_RUNTIME_DIR=/run/user/1000`、`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`、`HOME=/home/ygf`。
+1. `systemctl --failed` 为 0；`systemctl status pwrkey-daemon muyu-desktop focus-pen-ble muyu-vkbd-guard` 正常；
+2. `getent passwd ygf` 存在且属于 `sudo,input,audio,video,render` 组，密码与 root 相同；
+3. 桌面会话环境：`XDG_RUNTIME_DIR=/run/user/1000`、`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`、`HOME=/home/ygf`；
+4. `loginctl show-session <kwin 的 XDG_SESSION_ID> -p Active -p Type` 为 `yes` / `wayland`。

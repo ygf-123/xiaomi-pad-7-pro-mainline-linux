@@ -1,0 +1,22 @@
+[Unit]
+Description=MUYU Plasma / Wayland desktop session
+Wants=systemd-logind.service dbus.service
+After=systemd-logind.service dbus.service NetworkManager.service systemd-udev-trigger.service \
+     muyu-early-setup.service muyu-timesync.service muyu-net.service pwrkey-daemon.service \
+     setup-audio.service muyu-audio-server.service
+
+[Service]
+Environment=XDG_SEAT=seat0
+Environment=XDG_VTNR=1
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_SESSION_CLASS=user
+Environment=XDG_SESSION_DESKTOP=KDE
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/start-desktop
+Restart=on-failure
+RestartSec=3
+KillMode=process
+
+[Install]
+WantedBy=graphical.target

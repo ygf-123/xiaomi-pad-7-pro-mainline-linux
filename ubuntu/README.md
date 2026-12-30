@@ -1,53 +1,60 @@
 # Ubuntu 24.04 + KDE Plasma 5.27（Slot B）适配与修复记录
 
-本目录是在原仓库（主线 Linux 7.4 + Arch Linux ARM/KDE 6 方案）基础上，**把 Slot B 的 Linux 换成了 Ubuntu 24.04 (noble) arm64 + KDE Plasma 5.27 Wayland**，并在 2026-12-26 ~ 12-28 两天里实际刷机、调通外设/电源/桌面后沉淀下来的产物。
+本目录是这台 **小米平板 7 Pro** 当前实际刷入并使用的系统方案：**Slot B 为 Ubuntu 24.04.5 LTS (noble) arm64 + KDE Plasma 5.27 Wayland**，**Slot A 保留原厂 HyperOS 4.0.4.0（Android 17）**，双系统无损切换。2026-12-26 起刷机、调通外设/电源/桌面，并持续维护到 2026-12-30。
 
-- 原项目说明见仓库根目录 [`README.md`](../README.md)（Arch 路线，仍是内核/DTS/补丁的主要来源）。
-- 本目录聚焦：**这次实际刷入的镜像、修好的驱动、最终用户态脚本、当前修复状况和交接说明**。
+- 当前设备配置与驱动完善状态总表见仓库根目录 [`README.md`](../README.md)。
+- 原 Arch Linux ARM + KDE Plasma 6 方案已停更，文档归档在 [`../docs/README_ARCH_LEGACY.md`](../docs/README_ARCH_LEGACY.md)。
 - 阅读顺序建议：
-  1. [`docs/STATUS.md`](docs/STATUS.md) — 目前修到什么程度、每个问题的根因与验证方法；
-  2. [`docs/HANDOVER.md`](docs/HANDOVER.md) — 换一个 AI / 换一个人接手时的操作手册（连接、重启、编译、避坑）；
-  3. [`kernel/README.md`](kernel/README.md) — 键盘驱动修复内容与内核镜像打包要点；
-  4. [`system/README.md`](system/README.md) — 用户态文件清单、设备路径映射与行为说明（实体在 [`rootfs/`](rootfs/)）。
+  1. [`docs/STATUS.md`](docs/STATUS.md) — 截至 2026-12-30 的修复状况全景（§2.1–§2.23：每个问题的根因、修复与验证方法）；
+  2. [`docs/HANDOVER.md`](docs/HANDOVER.md) — 换人/AI 接手时的操作手册（连接、重启、编译、避坑）；
+  3. [`kernel/README.md`](kernel/README.md) — 键盘驱动 0041、触摸屏 0042、boot 镜像打包要点；
+  4. [`system/README.md`](system/README.md) — rootfs overlay 文件清单、systemd 单元与行为说明（实体在 [`rootfs/`](rootfs/)）。
 
 ## 目录
 
 ```text
 ubuntu/
 ├── docs/
-│   ├── STATUS.md                  # 当前修复状况全景（含已解决/未解决/验证命令）
+│   ├── STATUS.md                  # 修复状况全景（已解决/未解决/验证命令）
 │   └── HANDOVER.md                # 交接手册：连接/调试/重建/禁忌
 ├── kernel/
-│   ├── hid-nanosic-wn8030.c       # 修好的原装磁吸键盘/触控板驱动源码（最终版）
-│   └── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
-├── rootfs/                        # 设备端 rootfs overlay（2026-12-28 实机拉取，按真实路径镜像，53 个文件）
-│   ├── sbin/muyu-init             # 启动总入口
-│   ├── usr/local/bin/             # pwrkey-daemon.py / touch-kbd.py / run-kbd / xiaomi_devauth ...
-│   ├── usr/local/sbin/            # switch-desktop / start-plasma / muyu-logind-bridge.py ...
-│   ├── usr/share/                 # muyu-*.desktop、ALSA 片段
-│   ├── etc/                       # udev / apt / pam / NetworkManager / dbus / udhcpc / muyu
-│   └── SHA256SUMS                 # 与设备逐字节一致的校验值
+│   ├── hid-nanosic-wn8030.c       # 修好的原装磁吸键盘/触控板驱动源码
+│   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
+│   └── README.md                  # 0041/0042 说明与 boot 镜像打包要点
+├── rootfs/                        # 设备端 rootfs overlay（按真实路径镜像，108 个文件）
+│   ├── sbin/muyu-init             # 旧无 systemd 启动入口（systemd 回滚路径）
+│   ├── etc/systemd/system/        # systemd 服务单元（muyu-* / pwrkey-daemon / focus-pen-ble ...）
+│   ├── home/ygf/.config/          # 关键桌面配置（kdedrc/kwinrulesrc/muyu-power.conf/appletsrc）
+│   ├── usr/local/bin/             # pwrkey-daemon.py、focus_pen_ble.py、muyu-power-settings.py ...
+│   ├── usr/local/sbin/            # start-plasma、switch-desktop、muyu-sleep-hooks.sh ...
+│   ├── usr/local/share/muyu/      # tray-dnd QML（托盘拖拽排序/隐藏）
+│   └── SHA256SUMS                 # 108 项校验值（与设备一致）
 ├── system/README.md               # overlay 文件清单、设备路径对照与行为说明
 ├── images/
-│   ├── boot_kbd2.img              # 最终 boot 镜像（修复后的键盘驱动 + 正确 boot 头）
-│   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04 根文件系统基线（刷机用）
-└── tools/                         # 刷机/备份/对时/迁移辅助脚本（含 Windows 端 apt 代理）
+│   ├── boot_kbd2.img              # 旧版 boot 镜像（含 0041 键盘修复，不含 0042，作备份）
+│   └── ubuntu-muyu-rootfs.tar.gz  # Ubuntu 24.04.5 根文件系统基线（12-28 导出，刷机用）
+└── tools/                         # 刷机/备份/对时/迁移辅助脚本
 ```
 
 ## 重要产物
 
 | 文件 | 说明 | SHA256 |
 | --- | --- | --- |
-| `images/boot_kbd2.img` | 2026-12-27 最终内核，已刷入 `/dev/sde39`（`boot_b`） | `fc879058336a1efcd64cdf11435246df5f76707a29aceffb5213897afdca25bd` |
-| `images/ubuntu-muyu-rootfs.tar.gz` | Ubuntu 24.04.5 base + 本次适配脚本/桌面的根文件系统（59 MB） | `302a53ed2a13427acc814ce65192537586dda54108d1a4996d733a6dc0f70de0` |
+| `boot_stable_21.img`（设备端 `/root/kernel-build/`，未入库） | 当前 `boot_b` 内核 `7.4.0-muyu-slim #21`（含 0042/0043/0044，62,205,952 B） | `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867` |
+| `boot_touchfix.img`（设备端 `/root/kernel-build/`，回滚备份） | 内核 `#5`（含 0042，不含 0043/0044，62,140,416 B） | `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68` |
+| `images/boot_kbd2.img` | 12-27 内核（含 0041 键盘修复，不含 0042，62,140,416 B） | `fc879058336a1efcd64cdf11435246df5f76707a29aceffb5213897afdca25bd` |
+| `../kernel/patches/0042-*.patch` | 触摸屏防抖（空白帧保持触点） | `b7795ebce52eeea213d3aaf1c59fcfe2ffb68dda3d07a5e94319e99f64e0b384` |
+| `../kernel/patches/0043-*.patch` | 触摸屏 s2idle 挂起/唤醒（`device_init_wakeup`、LPWG/深睡命令、`enable_irq_wake`、重下固件） | — |
+| `../kernel/patches/0044-*.patch` | `hci_qca` 挂起超时不中止整机 s2idle | — |
+| `images/ubuntu-muyu-rootfs.tar.gz` | Ubuntu 24.04.5 base + 适配脚本/桌面（59 MB，12-28 版本；最新 overlay 见 `rootfs/`） | `302a53ed2a13427acc814ce65192537586dda54108d1a4996d733a6dc0f70de0` |
 
-> `boot_kbd2.img` 是 Android boot v4 格式（`ANDROID!` 头 + 内核 Image + DTB + initramfs）。**重新打包时千万不要改动前 4096 字节头里的 `header_size`（offset 20 = 1584）**，详见 `kernel/README.md`。
+> boot 镜像是 Android boot v4 格式（`ANDROID!` 头 + 内核 Image + DTB + initramfs）。**重新打包时不要改动前 4096 字节头里的 `header_size`（offset 20 = 1584）**，详见 `kernel/README.md`。
 
-## 一句话现状
+## 一句话现状（截至 2026-12-30）
 
-- 原装磁吸悬浮键盘 + 触控板：**已完整工作**（MiAuth 硬件认证通过，状态 `0x23`，键盘/触控板均有事件）。
-- 屏幕键盘：**已重做**为 4 行大按键 + `123` 数字符号页 + 退格长按连发 + 中文标点条，任务栏图标点击切换；Maliit 方案实测不可用已放弃。
-- 电源：60 秒空闲关屏（不睡眠）、任意输入唤醒、合盖熄屏+锁屏+键盘背光同步熄灭、开盖恢复。
-- 账号与安全：普通用户 `ygf`（密码已脱敏，sudo 可用）运行桌面，开机强制密码锁屏，PAM 禁空密码；root 密码同为设备本地设置。
-- 软件源：`sudo apt update && sudo apt upgrade` 可用（依赖电脑端 `tools/apt_proxy2.py` 3129 代理），Chrome 官方源已配置，snapd 被 pin -1 屏蔽。
-- 未完成/待办：WiFi 自动重连、红外、指纹（RPMB 风险，不碰）、休眠（需 swap + resume 参数）、真实长期稳定性验证。
+- **系统**：Ubuntu 24.04.5 LTS (noble) arm64 + KDE Plasma 5.27 Wayland，systemd PID 1（冷启动 0 failed units），用户 `ygf`；Slot A 为 HyperOS 4.0.4.0（Android 17，Magisk 31.1），分区未动。
+- **内核**：主线 Linux 7.4.0-rc3（`muyu-slim`，补丁 0001–0044；`boot_b` 当前为 `boot_stable_21.img` `#21`）。
+- **已完善**：显示（3200×2136 120Hz 双 DSI DSC + 双 KTZ8866）、GPU Freedreno、触摸屏 NT36532（0042 防重复触点 + 0043 挂起恢复）、磁吸键盘/触控板 WN8030（0041 多子包 + MiAuth，待带键盘复测）、焦点笔 P81c（BLE 压感/侧键桥 + 磁吸 Qi 反充 + 自动重连 + 弹窗/托盘电量）、Wi-Fi/蓝牙 WCN7850（0044 + 睡眠钩子）、四扬声器 AudioReach、分级电源管理（60s 熄屏摸屏即亮 → 5 分钟自动真 `s2idle` + 睡前锁屏，`setpriv` 修复 DRM master 丢失黑屏）、KWin + Maliit 屏幕键盘、Windows 式托盘（拖拽排序/隐藏 + QQ 图标）、USB NCM SSH 维护通道。
+- **部分/待验证**：中文拼音候选、麦克风实听、摄像头与视频硬解（Ubuntu 用户态未验证）、红外、键盘 360° 反折平板模式、点屏 LPWG 唤醒（真睡眠靠电源键/RTC）、长时间稳定性。
+- **未做/红线**：线性马达未适配；hibernate 未启用；侧边指纹 ⛔ 不碰（RPMB/KeyMint 风险，保留 HyperOS 兜底）。
+- **文档**：`docs/STATUS.md` 已更新到 §2.23（含 12-30 的 systemd 迁移、分级睡眠、睡眠锁屏竞态与 DRM master 根因修复）。

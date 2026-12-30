@@ -1,0 +1,3 @@
+# Ignore Xiaomi Focus Pen bogus BLE HID keyboard status keycodes; real stylus
+# coordinates, 8192-level pressure, tilt and side buttons come via NT36532 Stylus.
+ATTRS{name}=="Xiaomi Focus Pen*", ENV{LIBINPUT_IGNORE_DEVICE}="1"

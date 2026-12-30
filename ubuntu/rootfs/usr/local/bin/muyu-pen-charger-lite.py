@@ -71,6 +71,9 @@ def loop():
         chg_mode = read_int("reverse_chg_mode", 0)
         with lock:
             mode = state["mode"]
+            # pen_soc=255 means unknown/no pen data; never treat it as a valid 100% charge.
+            if not (0 <= pen_soc <= 100):
+                pen_soc = -1
             state.update({
                 "attached": attached, "place_err": place_err, "pen_soc": pen_soc,
                 "reverse_chg_state": read_int("reverse_chg_state", 0),
@@ -95,7 +98,7 @@ def loop():
             if not state["charge_done"]:
                 state["charge_done"] = True
                 print(f"[pen-charger] HW stopped TX (pen_soc={pen_soc}, state={state['reverse_chg_state']})", flush=True)
-        elif pen_soc >= 100:
+        elif 0 <= pen_soc <= 100:
             now = time.monotonic()
             if full_since == 0.0:
                 full_since = now

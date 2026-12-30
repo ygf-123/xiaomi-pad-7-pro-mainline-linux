@@ -1,0 +1,13 @@
+[Unit]
+Description=MUYU PipeWire audio stack for desktop user ygf
+After=setup-audio.service muyu-early-setup.service
+Before=muyu-desktop.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+ExecStart=/usr/local/sbin/muyu-audio-server
+
+[Install]
+WantedBy=multi-user.target

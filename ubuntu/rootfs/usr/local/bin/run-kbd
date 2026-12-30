@@ -1,30 +1,21 @@
 #!/bin/bash
-# Toggle touch-kbd.py via local socket (keeps uinput & keyboard instance alive).
+# Toggle the system on-screen keyboard (KWin + Maliit) on Plasma Wayland.
+#   - shown  -> hide via KWin VirtualKeyboard.active=false
+#   - hidden -> show  via KWin VirtualKeyboard.forceActivate
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export XDG_RUNTIME_DIR=/run/user/1000
-export GDK_BACKEND=x11
-XNUM=$(ls /tmp/.X11-unix/X* 2>/dev/null | sed "s/.*X//" | sort -n | tail -n1)
-export DISPLAY=":${XNUM:-0}"
 export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/1000/bus}
-export XMODIFIERS=@im=fcitx
 
-python3 - <<'PY'
-import os, socket, subprocess, time
-sock_path = '/run/user/1000/touch-kbd.sock'
-def send(cmd):
-    try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(1.5)
-        s.connect(sock_path)
-        s.sendall(cmd.encode())
-        d = s.recv(64)
-        s.close()
-        return True
-    except Exception:
-        return False
-if not send('user-toggle'):
-    env = dict(os.environ)
-    subprocess.Popen(['python3', '/usr/local/bin/touch-kbd.py'], env=env,
-                     stdin=subprocess.DEVNULL, stdout=open('/tmp/touch-kbd.log', 'ab'),
-                     stderr=subprocess.STDOUT, start_new_session=True)
-PY
+VIS=$(qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Get \
+    org.kde.kwin.VirtualKeyboard visible 2>/dev/null | tr -d '[:space:]')
+if [ "$VIS" = "true" ]; then
+    printf '0' >/run/user/1000/vkbd-manual-until 2>/dev/null || true
+    qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set \
+        org.kde.kwin.VirtualKeyboard active false >/dev/null 2>&1
+else
+    # Let muyu-vkbd-guard.py know this is a deliberate manual show, so it does
+    # not immediately hide the keyboard when a physical keyboard is attached.
+    printf '%s' "$(( $(date +%s) + 600 ))" >/run/user/1000/vkbd-manual-until 2>/dev/null || true
+    qdbus org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard.forceActivate >/dev/null 2>&1
+fi
+exit 0

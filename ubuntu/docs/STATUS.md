@@ -1,16 +1,16 @@
-# 当前修复状况（截至 2026-12-28）
+# 当前修复状况（截至 2026-12-30）
 
-设备：小米平板 7 Pro（`muyu`，SM8635 / Snapdragon 8s Gen 3），HyperOS 4.0.4.0（Android 17，内核 6.1.157）在 **Slot A**，本仓库的 Linux 在 **Slot B**。Bootloader 已解锁，Slot A 原厂系统与分区表全程未改动。
+设备：小米平板 7 Pro（`muyu`，SM8635 / Snapdragon 8s Gen 3），HyperOS 4.0.4.0（Android 17，内核 6.1.157）在 **Slot A**，本仓库的 Linux（Ubuntu 24.04.5 LTS + KDE Plasma 5.27 Wayland）在 **Slot B**。Bootloader 已解锁，Slot A 原厂系统与分区表全程未改动。
 
 ## 1. 磁盘 / 启动布局
 
 | 项目 | 值 |
 | --- | --- |
-| 内核分区 | `boot_b = /dev/sde39`（写入 `boot_kbd2.img`） |
+| 内核分区 | `boot_b = /dev/sde39`（现为 2026-12-28 晚稳定内核 `#21`：`/root/kernel-build/boot_stable_21.img`，含 0042/0043/0044；回滚镜像 `/root/kernel-build/boot_touchfix.img`（`#5`）保留未动；`boot_a` 从不触碰） |
 | 根文件系统 | `/dev/sda33`，GPT `PARTNAME=linux`，ext4，约 220 GiB |
 | 原厂 | Slot A 全部保留（`boot_a = /dev/sde11` **严禁写入**） |
-| 启动链 | bootloader → `boot_b` 的 Android boot v4 镜像（内核 7.4-rc3 + 内嵌 initramfs + DTB）→ initramfs `/init` 找 `PARTNAME=linux` → `chroot` 执行 `/sbin/muyu-init` |
-| 无 systemd | PID 1 是 initramfs 的 `/bin/sh /init`，根文件系统里 `systemd` 被禁用（`/sbin/init` 软链已删），所有服务由 `/sbin/muyu-init` 直接拉起 |
+| 启动链 | bootloader → `boot_b` Android boot v4（内核 7.4-rc3 + 内嵌 initramfs + DTB）→ initramfs `/init` 找 `PARTNAME=linux` → `exec switch_root` 执行 `/sbin/init`（systemd 255 PID 1，默认 `graphical.target`）；`boot_a`（HyperOS）未动 |
+| PID 1 | **systemd**（2026-12-30 起，§2.14）：`/sbin/init -> /usr/lib/systemd/systemd`，服务由 `etc/systemd/system/` 下 `muyu-*` 等单元拉起；旧 `/sbin/muyu-init` 保留作回滚路径（删 `/sbin/init` 并 `chmod 644 /usr/lib/systemd/systemd` 即退回） |
 | 维护通道 | USB NCM 网卡：平板 `172.16.42.1`（电脑侧 `172.16.42.3`），SSH 端口 22；串口 `/dev/ttyGS0` 映射到 Windows `COM3`，115200，直接 root shell |
 
 ## 2. 已完成并实测的修复
@@ -39,17 +39,13 @@
 - 原因：打包脚本把 Android boot v4 的 offset `44`（cmdline 区）误当 `header_size`（实际在 **offset 20 = 1584**），算出 0 长度头。
 - 正确做法：取一个能正常启动的 boot 镜像（如 `boot_ir.img`）前 4096 字节作头，仅更新 offset `8` = `len(Image + dtb)`、offset `12` 置 0，然后拼接 payload 并 4096 字节对齐。详见 `kernel/README.md`。
 
-### 2.3 屏幕触摸键盘（自研，重写为 v2）
+### 2.3 屏幕触摸键盘（现用 KWin + Maliit 系统输入法）
 
-- 方案决策：Maliit Keyboard 在本环境（KWin Wayland + 无 systemd 会话）服务能起但注册不了输入法、弹不出窗口；Squeekboard 依赖 Wayland input-method 协议、noble 无包需编译，风险高。最终**保留 uinput 注入方案**（对 X11/Wayland 应用都能输入），把 `touch-kbd.py` 重写为 v2：
-  - 4 行大按键（每行最多 10 键，约 97×72 逻辑像素，较旧版宽 ~40%、高 ~55%）；
-  - 顶部中文常用标点条 `，。！？：；（）`；
-  - `123` / `ABC` 独立数字符号页；
-  - `中/英` 切换并显示当前状态；
-  - 退格 `⌫` 长按 0.45 s 后 95 ms 连发（按住 1.3 s 实测产生 8 次退格）；
-  - **无「收起」键**：由任务栏键盘图标（`muyu-touch-kbd.desktop` → `run-kbd`）经 unix socket `/run/user/1000/touch-kbd.sock` 发 `user-toggle` 切换显示/隐藏。
-- 修复的两个坑：Xlib 窗口对象重复包装导致 `x11_root_geom` 坐标错误 → 按键命中失败；手指静止时 evdev 不再产生事件 → 长按检测必须靠 `select` 超时轮询（0.1 s）。
-- `muyu-kbd-auto.py` 改为纯保活（只确保进程常驻并初始隐藏），不再按焦点自动弹/收，避免和任务栏手动开关打架。
+- **当前方案**：`start-plasma` 以 `kwin_wayland --drm --socket wayland-0 --xwayland --inputmethod /usr/bin/maliit-keyboard` 启动 KWin，Maliit（`maliit-keyboard 2.3.1`）作为 Wayland 系统输入法（text-input 协议）随输入框自动弹出。已预置 `en` 与 `zh-hans`（拼音）并关闭自动大写（`gsettings org.maliit.keyboard.maliit`）。
+- **不再启动 fcitx5**：fcitx5 的 Qt/GTK 输入法模块会让应用绕过 Wayland 输入法，Maliit 不会弹出；旧版“Maliit 在本环境不可用”的结论就是 fcitx 冲突造成的。
+- **任务栏切换**：键盘图标 `.desktop` 调用 `/usr/local/bin/run-kbd`：读 KWin `org.kde.KWin /VirtualKeyboard` 的 `visible`；显示时置 `active=false` 收起，隐藏时调用 `forceActivate` 弹出。
+- **旧自研键盘已停用**：`touch-kbd.py`（uinput 注入，v2 四行大按键）与 `muyu-kbd-auto.py` 不再由 `start-plasma` 拉起，文件仅作历史存档留在 `rootfs/`。`run-kbd` 也已从“连 `/run/user/1000/touch-kbd.sock`”改成 KWin D-Bus 版本。
+- **遗留问题**：点 `8` 出现两个 `8` 并非 Maliit 本身，而是触摸屏驱动触点碎片；已由内核补丁 **0042** 修复，见 §2.9。
 
 ### 2.4 电源管理、关屏、合盖与键盘背光
 
@@ -60,6 +56,7 @@
 - **合盖（霍尔）**：真实合盖触发 `EV_SW / SW_LID`（code=0，val=1 合盖 / 0 开盖）；合盖立即熄屏 + 调 KDE 锁屏（`runuser -u ygf -- qdbus ... Lock`，记录 `/tmp/pwrkey-lock.log`），期间忽略普通输入唤醒；开盖恢复亮度；
 - **键盘背光联动**：键盘背光是独立 LED 节点 `/sys/class/leds/nanosic::kbd_backlight`（0–100，默认 50），已纳入同一熄屏逻辑——**合盖 / 空闲熄屏 / 电源键熄屏时同时写 0**，唤醒恢复原值（屏幕默认 500、键盘 50）；
 - 设备树里另有 `switch-table-hall`（`SW_TABLET_MODE`，code=1，对应键盘 360° 反折），目前只记录日志不当作合盖，避免误判。
+- **息屏不是睡眠**：`pwrkey-daemon.py` 只写背光，从不触发 suspend/hibernate；另外当它检测到面板被其他组件关闭（如 KWin DPMS off）时也视为“已熄屏”，之后任何触摸/按键/电源键都会回写背光并清 latch，所以点屏幕即可亮屏、不必再按电源键（DPMS 关闭期间触摸屏驱动本身不会上报触摸事件，唤醒靠 pwrkey-daemon 重新点亮）。
 
 ### 2.5 开机强制密码锁屏与账号
 
@@ -82,28 +79,178 @@
 ### 2.7 软件源、Chrome、apt 与 snapd
 
 - 已装 Google Chrome 稳定版 `159.0.8154.112-1`（arm64），源 `/etc/apt/sources.list.d/google-chrome.sources`。
-- 平板 apt 走电脑端代理：`/etc/apt/apt.conf.d/99proxy` → `http://172.16.42.3:3129`（`tools/apt_proxy2.py`，支持 HTTPS CONNECT；旧 3128 版只支持 GET，无法拉 Chrome 的 HTTPS 源）。
+- 平板 apt 已改为**华为云 `ubuntu-ports` 直连**（`/etc/apt/sources.list.d/ubuntu.sources`），不再依赖电脑端 `172.16.42.3:3129` 代理；旧的 `99proxy` 已失效并从 rootfs 清单移除，apt 代理配置已禁用。
 - Ubuntu 源使用阿里云 `mirrors.aliyun.com/ubuntu-ports`（TUNA 会 403）。
 - `/etc/apt/preferences.d/no-snapd` 把 `snapd/snap-confine/squashfuse` 的 Pin-Priority 设为 -1，`apt-get -s upgrade` 确认不会拉入 snapd。
 - 在 `ygf` 下实测 `echo muyu | sudo -S apt update` 成功。
 
 ### 2.8 仓库同步（2026-12-28）
 
-- 设备端最终文件（启动脚本、守护、启动器、udev/apt/pam/NM/dbus/udhcpc 配置及 `xiaomi_devauth`，共 53 个）已全部从平板拉取到 [`../rootfs/`](../rootfs/)，按真实路径镜像并附 `SHA256SUMS`；此前按行为重建的 `run-kbd`、`muyu-kbd-auto.py`、`muyu-lock-on-boot.py` 及旧版 `.desktop`/`pam.d/kde` 已替换为实机原版。
-- 未入库：WiFi 凭据（含明文 PSK）、`/lib/firmware/devauth.mbn` 等原厂固件、`/home/ygf/.config` 桌面配置（随 `images/ubuntu-muyu-rootfs.tar.gz` 提供）。
+- 设备端最终文件已从平板拉取到 [`../rootfs/`](../rootfs/)，按真实路径镜像并附 `SHA256SUMS`（现 **59 个文件**，校验全部通过）。
+- 第一轮（12-27/12-28 上午）同步 53 个基础文件；第二轮（12-28 晚，修完 Maliit 键盘与触摸屏后）按 SHA256 逐文件比对设备，刷新了 14 个已变化的文件：`sbin/muyu-init`、`usr/local/bin/{muyu-net,muyu-reboot-android-gui,muyu-timesync,pwrkey-daemon.py,run-kbd,touch-kbd.py}`、`usr/local/sbin/{muyu-audio-server,muyu-bt-start,muyu-kbd-auto.py,muyu-plasma-postsetup,muyu-power-action.sh,start-plasma,switch-desktop}`；并补入设备上存在但前轮漏收的 6 个文件：`usr/local/sbin/{muyu-wifi-watchdog.py,muyu-kde-power-service.py}`、`usr/local/bin/{run-phosh,weston-run}`、`usr/share/applications/{muyu-phosh.desktop,muyu-weston.desktop}`。
+- 未入库：WiFi 凭据/配置（含明文 PSK）、`/lib/firmware/devauth.mbn` 等原厂固件、`/home/ygf/.config` 桌面配置、二进制 `muyu-fprintd` / `switch-slot`、以及 62 MB 的 `boot_touchfix.img`（设备端 `/root/kernel-build/`，SHA256 见 §2.9）。
+
+### 2.9 触摸屏单次按压被拆成多次触点（屏幕键盘重复字符，内核补丁 0042）
+
+- **现象**：Maliit 屏幕键盘点 `8` 出 `88`；系统对话框/输入框偶发单字母双写；用屏幕键盘输 WiFi 密码 `<WiFi密码>` 实际变成 16 个 8，导致 `<家庭WiFi>` 一直认证失败（此时用 `nmcli device wifi connect "<家庭WiFi>" password "<WiFi密码>"` 直接连是成功的，说明 `ath12k/wcn7850` 驱动与密码都没问题）。
+- **证据**：`evtest /dev/input/event2`（Novatek NT36532 Touchscreen，X 0..3199 / Y 0..2135）显示单次按压被拆成 2~3 个触点周期：按下 `TRACKING_ID=0` → 约 16 ms 后 `TRACKING_ID=-1` → 约 8 ms 后新 `TRACKING_ID` 再按下；`/tmp/plasma.log` 同时出现 `TouchPointPressed without previous release event` 和多次 `sendCommitString "8"`。
+- **根因**：`drivers/input/touchscreen/novatek-nt36532-spi.c` 把“偶发 1~2 帧热图信号低于阈值”的空白帧直接当成抬手，释放全部触点。真实手指抬起之前只有一两帧抖动，而 Maliit 对每次按下提交一个字符。
+- **修复**：新增 `NVT_BLANK_HOLD = 2`，在 `struct nvt_ts_data` 保存上一帧有效触点（`last_pos[]`、`last_count`）与连续空白帧数 `blank_cnt`。有效帧保存并清零；空白帧在 `was_touching && blank_cnt < NVT_BLANK_HOLD` 时按上次触点重发并保持按下，连续空白超过 2 帧才真正释放（抬手只多等约 25 ms）。改后原地备份 `.bak-pretouchfix`，补丁正本 `kernel/patches/0042-Input-novatek-nt36532-spi-hold-contacts-across-brief-blank-frames.patch`。
+- **编译坑**：重启后平板 RTC 回到 1971 年，源码 mtime 看似“未来”，`make` 会直接跳过；先 `date -s "2026-12-28 06:12:00"`（连网时可用 `muyu-timesync`）并 `touch` 源文件后增量编译，得到 `7.4.0-muyu-slim #5 ... Mon Dec 28 06:12:07 CST 2026`。
+- **镜像**：`/root/kernel-build/boot_touchfix.img`，62,140,416 B，SHA256 `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68`；复用 `boot_kbd2.img` 前 4096 字节头（`header_size=1584` 不能动），只改 offset 8/12，已写入 `/dev/sde39`（`boot_b`）并回读校验。`boot_kbd2.img` 留作备份。重启后 `uname -a` 显示 `#5`，说明新内核已在 Slot B 生效。
+- **验证方法**：屏幕键盘依次点 `8` 只出现一个 `8`；`evtest /dev/input/event2` 中一次触摸只对应一个 tracking id；用屏幕键盘输密码能一次连上 `<家庭WiFi>`。
+
+### 2.10 HyperOS 侧与双系统切换（Slot A）
+
+- HyperOS 4.0.4.0 已用 **Magisk 31.1** root（`/data/adb/switch-slot` 仍可用）；旧的 **KernelSU Next** app/管理器已卸载，不要同时装两套 root。
+- 控制中心磁贴：`dualboot/muyu-linux-tile`（包名 `com.muyu.ubuntutile`，`versionCode` 4 / `versionName` 2.2）显示名已改为「切换Linux」，点击写入 misc 切到 Slot B 后重启进 Ubuntu；Ubuntu 侧用 `muyu-reboot-android-gui` / `boot-android` 切回 Slot A。Android 端若磁贴消失，可在控制中心编辑页重新添加「切换Linux」。
+- GitHub 仓库 `ygf-123/xiaomi-pad-7-pro-mainline-linux` 的 `dualboot/muyu-linux-tile/AndroidManifest.xml` 已同步该改名。
+
+### 2.11 熄屏点屏唤醒 / 物理键盘抑制 / 候选词放大 / 托盘图标（2026-12-28 晚）
+
+- **熄屏点屏不亮的根因**：`start-plasma` 写的 `/home/ygf/.config/powermanagementprofilesrc` 里 PowerDevil `idleTime=60`，到点发 DPMS off 把 `/sys/class/backlight/*/bl_power` 置为 `4`（`FB_BLANK_POWERDOWN`）；DRM panel `unprepare` 触发 `novatek-nt36532-spi.c` 的 `drm_panel_follower` 回调 `nvt_nt36532_do_suspend()` → `disable_irq(spi->irq)`，触摸屏不再上报任何事件，`pwrkey-daemon` 收不到唤醒输入；而 `pwrkey-daemon` 只写 `brightness`、不恢复 `bl_power`，形成死锁。
+- **修复**：`start-plasma` 中 `powermanagementprofilesrc` 三档 `idleTime=0`（PowerDevil DPMS 彻底关闭，熄屏唯一由 `pwrkey-daemon` 只写 brightness=0 完成，panel 保持 prepared、触摸 IRQ 常开）；`pwrkey-daemon.py` 新增 `restore_dpms_on()`，启动和 `unblank_all()` 时把 `bl_power` 复位为 0。运行中要生效需重启 PowerDevil（`start-plasma` 下次启动自动读新配置）。
+- **物理键盘已连接仍弹屏幕键盘**：`start-plasma` 移除 `KWIN_IM_SHOW_ALWAYS=1`；新增 `/usr/local/sbin/muyu-vkbd-guard.py`，检测 `/proc/bus/input/devices` 中真实键盘（`Xiaomi Keyboard` / 蓝牙键盘），存在时把 KWin `VirtualKeyboard.active` 置 false 禁止自动弹出，无物理键盘时置 true 恢复自动弹出。`run-kbd` 手动弹出时写 600s 宽限戳 `/run/user/1000/vkbd-manual-until`。**2026-12-30 彻底修复**（见 §2.16）：旧版把 `get_visible()==true` 也当作"用户要用键盘"而停止抑制，且以 ygf 运行时仍调 `runuser -u ygf`（非 root 被拒）导致 D-Bus 读写静默失败；现仅尊重手动宽限，且按 euid 直连会话总线，并改由 `muyu-vkbd-guard.service` 托管。
+- **中文候选词太小**：新增 `/usr/local/sbin/muyu-maliit-fixes.sh`（start-plasma 每次启动幂等执行），把 Maliit `Keyboard.qml` 的 `wordRibbon` 高度从 `0.5*keyHeight` 提到 `0.95*keyHeight`、`WordRibbon.qml` 的 `font.pixelSize` 边距从 `4*top_margin` 降到 `2*top_margin`，原文件备份 `.orig-muyu`；同时修补 Plasma `manage-inputmethod.qml` 的 idle 状态为 `ActiveStatus`，恢复右下角托盘的键盘图标（旧版布局），`shownItems` 也补入了 `org.kde.plasma.manage-inputmethod` 与 `org.kde.kscreen`。
+
+## 2.12 真睡眠（`s2idle`）、触摸唤醒补丁 0043/0044 与睡眠守护钩子（2026-12-28 深夜）
+
+- **默认睡眠类型**：`muyu-init` 在开机时写 `s2idle` 到 `/sys/power/mem_sleep`。不默认用 `deep`（PSCI）的原因：`deep` 虽能进硬件深睡，但 WiFi/PCIe L2 链路抖动、remoteproc/rpmsg 重连等会在 3–7 秒提前叫醒，且恢复时键盘 MiAuth/remoteproc 报错较多；`s2idle` 下恢复干净。
+- **内核补丁**（源码树 `/root/kernel-build/linux-7.4`，仓库 `kernel/patches/`）：
+  - `0042`：空白帧保持触点（防重复按下）。
+  - `0043`：`novatek-nt36532-spi` 在 probe 调 `device_init_wakeup`（`power/wakeup` 默认 enabled）；挂起时取消 `init_work`、释放触点、下发原厂命令 `0xBF,0x1E,...,0x05` + `0x13`（LPWG 模式）或 `0x11`（深睡，当 `power/wakeup=disabled`），`enable_irq_wake` 后靠 `irq_pm` 解掩（不手动 `enable_irq`）；`.suspend_late` 沿 `parent_data` 链清 TLMM+GICv3 pending；面板 `nt36532_unprepare` 不再拉 reset（`vddio` always-on）。唤醒后 `init_work` 重下 TDDI 固件并写 `{0x7B,0x02}` 恢复笔扫描。
+  - `0044`：`hci_qca` 的 `qca_suspend` 遇到 `-ETIMEDOUT` 时打印告警并返回 0，不再中止整机 `s2idle`。
+- **触摸点屏唤醒结论（已实测，勿再走弯路）**：
+  - `0x13`（LPWG）在不做小米专有 THP 协同的情况下，本固件只静默不出手势中断：空闲 IRQ 归零、绝不自醒，但手指点屏也不产生 IRQ（内核 `#14` 计数实测增量为 0）。
+  - `op_mode=2`（`0x04=0` + `0x19=1` + `0x01=2`）在**亮屏**时静止 0 IRQ、触摸即恢复中断，但在**关屏/挂起**后即便跳过 `enter_sleep_mode` 并在 `display_off` 后下发并排空帧，仍约 1–3 秒周期发 IRQ 自醒（IRQ 216 每轮 +11，`pm_wakeup_irq=216`）。
+  - 因此现阶段真睡眠靠**电源键（IRQ 145，`Triggering wakeup from IRQ 145` 已实测）或 RTC 闹钟（IRQ 144，`rtcwake -m mem` 实测睡满 15s 准时醒）**唤醒；`pwrkey-daemon` 的“背光关但面板不挂起”摸屏即亮路径不受影响。
+- **睡眠前后守护钩子** `/usr/local/sbin/muyu-sleep-hooks.sh`（借鉴 `yym108/xiaomi-pad-7-pro-mainline-linux` 的 `muyu-resume-watchdog.sh` 改写；2026-12-30 起重新挂回 `systemd-suspend.service.d/90-muyu-hooks.conf` 的 `ExecStartPre`/`ExecStartPost`，`post` 由独立 one-shot 单元 `muyu-resume.service` 在独立 cgroup 中同步执行，避免被 `systemd-suspend.service` 结束时清理子进程）：
+  - `pre`：先 `flock` 互斥（等待上一轮 post 完全结束），停焦点笔桥，`bluetoothctl power off` 成功后解绑 `888000.serial`（从根上避免 `qca_suspend -110` 和 IBS 超时；若 power off 超时则不强解绑，交给 `0044` 兜底）。
+  - `post`：先同步从 `/run/muyu-fake-sleep-bl` 恢复背光（防止电源键唤醒事件被内核消耗导致黑屏），再 `flock -n` 串行执行——重绑 `888000.serial`（绝不在 post 解绑）、等 `hci0` 注册后 `bluetoothctl power on`（必要时 `hciconfig up`）、重启 `focus_pen_ble.py`；若 USB gadget `g1` 存在而 UDC 非 `configured`，重置 `dwc3-qcom` 并重挂 UDC、恢复 `usb0 172.16.42.1/24`，保住 SSH 生命线。
+- **yym108 仓库对照结论**：`ygf-123` 内核基础补丁 `0001`–`0040` 与 `yym108` 同源（共享提交 `de876fa`），触控/焦点笔/磁吸充/DP AltMode 驱动已在用，不需重搬。`yym108` 同样未完成点屏 LPWG 唤醒与 USB-C OTG Host；其 `focus_pen_ble.py` 原生 L2CAP ATT 直连方案（句柄 `0x2E`/`0x2A` 写 `pen_ble_state`）已是我们当前 `/usr/local/bin/focus_pen_ble.py` 的核心实现。`0043` 生成的内核为 62,205,952 B，`boot_stable_21.img`（`#21`）SHA256 `99e0446b1740f84895a9140a858f3061582c125a1e207de79003389fe26e5867`。
+
+## 2.13 Hermes Agent 安装与国内镜像、开机自启（2026-12-28）
+
+- 安装于普通用户 `ygf` 下：代码目录 `/home/ygf/.hermes/hermes-agent`，命令入口 `/home/ygf/.local/bin/hermes`。
+- 国内加速：git 走 `gh-proxy` 前缀加速 GitHub，PyPI 走阿里云镜像，npm 走 npmmirror，后续更新也可直接走镜像。
+- 非 systemd 开机自启：`/usr/local/sbin/muyu-hermes-autostart.sh`（启动网关并保活）由 `/usr/local/sbin/start-plasma` 调用，随 Plasma 启动拉起。
+- 电源管理/系统时间：系统默认睡眠已改为 `s2idle`（`/sbin/muyu-init` 设置 `mem_sleep`）；开始菜单睡眠与 Hermes/其它后台任务互不冲突（睡眠前停焦点笔桥与蓝牙 UART，唤醒自动恢复）。
+
+## 2.14 完整 systemd PID 1 迁移（2026-12-30）
+
+- **实现方式（无需重编内核）**：`/root/kernel-build/initramfs_root/init` 本就预留 systemd 分支 `[ -x /mnt/newroot/usr/lib/systemd/systemd ] || [ -L /mnt/newroot/sbin/init ]` → `exec /sbin/switch_root /mnt/newroot /sbin/init`。只需 `chmod 755 /usr/lib/systemd/systemd` 并建 `/sbin/init -> /usr/lib/systemd/systemd`，重启后 PID 1 即为 systemd；内核与 `boot_b` 镜像未改（`boot_stable_21.img` 仍是 `#21`）。
+- **回滚**：`rm -f /sbin/init && chmod 644 /usr/lib/systemd/systemd` 后重启，initramfs 自动退回旧 `chroot ... /sbin/muyu-init` 分支；必要时 HyperOS 侧「切换Linux」磁贴 / `fastboot --set-active=a` 仍可用。
+- **单元清单**（均在 `ubuntu/rootfs/etc/systemd/system/`，`systemd-analyze verify default.target` 通过、冷启动 `systemctl --failed` 为 0）：
+  - 自带服务：`dbus`、`systemd-logind`、`systemd-udevd` + `systemd-udev-trigger`、`NetworkManager`、`ssh.socket`、`bluetooth`；`systemd-timesyncd` 已 mask（PMIC RTC 不可写，改用 HTTP Date 对时）；`seatd` 与 `getty@tty1` 已禁用。
+  - 自定义服务：`muyu-early-setup`（权限/shadow 组/uevent replay，替换 `muyu-init` 前段）、`muyu-timesync`、`muyu-net`、`muyu-udhcpd`（保住 usb0 `172.16.42.3` DHCP 租约）、`pwrkey-daemon`、`setup-audio`、`muyu-audio-server`、`muyu-pen-charger-lite`、`focus-pen-ble`、`muyu-kbd-auth`、`muyu-ir-spi`、`muyu-hermes-autostart`、`muyu-desktop`。
+- **关键适配**：
+  - `/etc/pam.d/runuser` 增加 `pam_env.so conffile=/etc/security/pam_env_muyu.conf`（注入 `XDG_SEAT=seat0`/`XDG_VTNR=1`/`XDG_SESSION_TYPE=wayland`/`XDG_SESSION_CLASS=user`）+ `pam_systemd.so`，真实 logind 为 ygf 建立 `Seat=seat0, Type=wayland, Active=yes` 会话，KWin 才能通过 `TakeDevice` 打开 `/dev/dri/card0`。`start-plasma` 在 `/run/systemd/system` 存在时改用真实 `XDG_SESSION_ID`、不启动旧的 `muyu-logind-bridge.py`；非 systemd 时仍保留旧路径以便回滚。
+  - `user@1000.service` 自带的 `pipewire` / `pipewire-pulse` / `wireplumber` 已按用户级 mask（`/home/ygf/.config/systemd/user/` 下的 `/dev/null` 符号链接，Windows 侧不入库校验，仅文档记录），避免与自定义 `muyu-audio-server`（`wireplumber-alsa-only.conf`）抢 socket；实测单一 PipeWire 栈与 `alsa_output.platform-sound.HiFi__hw_XiaomiPad7Pro_0__sink` 正常。
+  - `/etc/systemd/logind.conf.d/99-muyu.conf` 把 Power/Suspend/Hibernate/Lid 键全设 `ignore`，由 `pwrkey-daemon` 接管。2026-12-30 按用户选择（假睡眠待机耗电偏高）撤掉 `systemd-suspend.service.d/override.conf` 与 hibernate override（备份在 `/root/sleep-config-backup-20261230/`），恢复默认 `/usr/lib/systemd/systemd-sleep suspend`，即 `systemctl suspend` / KDE 菜单睡眠为**真 `s2idle`**（按电源键唤醒）；`pwrkey-daemon` 的空闲/合盖关背光仍是摸屏即亮。详见 §2.15。
+- **冷启动实测**：PID 1 `systemd`，0 failed units，`graphical.target` active，KWin+Plasma+音频+蓝牙+触摸 IRQ+`usb0 172.16.42.1`+北京时间均正常，Hermes 等后台服务已由 systemd 管理。
+
+## 2.15 切回真 s2idle 降低待机耗电（2026-12-30）
+
+- **原因**：关背光假睡眠不进内核挂起，面板/SoC/DDR/无线全带电，用户反馈待机耗电偏高；权衡后选择真 `s2idle`（接受按电源键唤醒、放弃摸屏唤醒）。
+- **配置**：删除两个假睡眠 override；新增 `systemd-suspend.service.d/90-muyu-hooks.conf`（`ExecStartPre=/usr/local/sbin/muyu-sleep-hooks.sh pre`，`ExecStartPost=/usr/bin/systemctl --no-block start muyu-resume.service`）与 `muyu-resume.service`（`Type=oneshot`，同步执行 `muyu-sleep-hooks.sh post`）。`post` 分支去掉 `setsid nohup ... &` 后台包装——原先后台进程处于 `systemd-suspend.service` 同一 cgroup，unit 结束时被 systemd 清理，导致唤醒后蓝牙 UART 未重绑；改由独立单元执行后不再被杀。
+- **实机验收**：`systemctl --no-block suspend` → 用户按电源键唤醒；`/sys/kernel/debug/suspend_stats` `success: 1, fail: 0`，`journalctl -u systemd-suspend.service` 显示 `01:15:24 Performing sleep` → `01:15:41 System returned from sleep`；唤醒后背光恢复 `500`/`bl_power=0`、`usb0 172.16.42.1` 在、`focus_pen_ble.py` 在跑、`systemctl --failed` 为 0。首次测试暴露蓝牙未恢复后修复钩子并单独 `systemctl start muyu-resume.service` 验证：`hci0 UP RUNNING`、`888000.serial` 已绑定、`/run/muyu-bt-unbound` 已清除。
+- **回滚假睡眠（摸屏即亮）**：恢复 `/root/sleep-config-backup-20261230/` 中的两个 `override.conf` 到 `/etc/systemd/system/systemd-{suspend,hibernate}.service.d/`，删掉 `90-muyu-hooks.conf` 并 `systemctl daemon-reload`。
+
+## 2.16 物理键盘抑制与 Windows 式托盘修正（2026-12-30 夜间）
+
+- **物理键盘仍弹触摸键盘（已修复并实测）**：
+  - 根因一：守卫里 `elif manual_grace() or get_visible(): want = active`，任何意外弹出的 Maliit 都会被当成"用户主动要键盘"，使 `active` 永久保持 true；
+  - 根因二：`qdbus()` 无条件经 `/usr/sbin/runuser -u ygf` 调用，而 `runuser` 拒绝非 root 调用者（`runuser: 非 root 用户不能使用`），所以以 ygf 运行的守卫 D-Bus 读写全静默失败；
+  - 修复：仅 `manual_grace()` 可覆盖物理键盘抑制；按 `os.geteuid()` 决定直连会话总线还是 `runuser -u ygf`；新增 `muyu-vkbd-guard.service`（`User=ygf`，`Restart=always`）托管，`start-plasma` 检测到该 unit active 时不再重复拉起。
+  - 实测（uinput 模拟 `Xiaomi Keyboard` 插拔）：插入 → `active=true→false`、`visible=false`，日志 `phys_kbd=True vkbd_active=False`；拔出 → `active` 恢复 true，`phys_kbd=False vkbd_active=True`。
+- **托盘图标（Windows 式）**：`org.kde.plasma.systemtray` + `org.kde.plasma.private.systemtray`（隐藏区）+ `org.kde.StatusNotifierHost` 本就是原生 Windows 式托盘（右侧箭头展开/收起隐藏图标，支持拖入拖出）。此前 `shownItems` 漏了 `org.kde.plasma.networkmanagement`（WiFi）、`hiddenItems` 为空导致无收纳项与箭头、面板被压到 34px。现改为 `shownItems=battery,networkmanagement,volume,bluetooth,notifications`，`hiddenItems=manage-inputmethod,kscreen,clipboard,devicenotifier,keyboardlayout`，`thickness=42`，并把 `start-plasma` 重启桌面时设置的面板高度 `68` 同步改为 `42`。
+- **QQ 登录后托盘图标不显示（根因与修复，2026-12-30 夜间）**：真正根因不是面板布局，而是会话总线上**没有 `org.kde.StatusNotifierWatcher`**——`kded5` 仅自动加载了 `desktopnotifier`，`statusnotifierwatcher.so` 虽存在但缺少 kded 自动加载元数据，导致所有 SNI 客户端（QQ 等）都注册不到托盘。`qdbus org.kde.kded5 /kded loadModule statusnotifierwatcher` 后 Watcher 上线（`IsStatusNotifierHostRegistered=true`），重启 QQ 即注册 `:1.346/StatusNotifierItem`（`Status=Active`、`Category=ApplicationStatus`），截图确认右下角出现 QQ 企鹅图标以及电池/WiFi/蓝牙/声音与隐藏区箭头。持久化两处：`/home/ygf/.config/kdedrc` 写 `[Module] statusnotifierwatcher=true`，`start-plasma` 在 plasmashell 启动后轮询调用 `loadModule statusnotifierwatcher`（幂等，防重启后失效）。QQ 消息来时 `Status` 变 `NeedsAttention` 触发图标闪烁（SNI 标准行为，待实际消息验证）。
+- **托盘占空间过大 / 时间日期移至最右（2026-12-30 夜间）**：
+  - Plasma 5.27 的 `org.kde.plasma.private.systemtray` **不支持像 Windows 那样在面板上拖动图标重排或拖入隐藏区**（`main.qml` 的 `DnD.DropArea` 仅接收外部拖入的 plasmoid 服务名，`tasksGrid` 用 `SortFilterModel` 固定展示 `ActiveStatus` 项）。自定义原先只能靠托盘配置页的「显示/隐藏/自动/禁用」下拉与 `shownItems`/`hiddenItems`（2026-12-30 深夜已通过 QML 改造实现拖拽排序/隐藏/显示，见 §2.21）。
+  - 时间日期移到最右：面板 `[Containments][2][General] AppletOrder` 由 `3;4;7;8;5` 改为 `3;4;8;5;7`（clock 置于 systemtray 之后），截图确认 `1:46 / 2026/12/30` 在最右端。
+  - 精简常显图标：Plasma 5.27 会把 `clipboard`、`notifications`、`devicenotifier` 等 applet 强制重建，且只要 `status=Active` 就无视 `shownItems`/`hiddenItems` 顶到面板上（`muyu-maliit-fixes.sh` 原来还强制输入法图标 `ActiveStatus`）。最终由 `muyu-maliit-fixes.sh` 开机幂等地将这 4 个 applet 的 QML `status` 改为 `HiddenStatus`（带 `// muyu: hide from panel to save space` 标记，备份 `.orig-muyu`），同时 `shownItems` 只留 battery/networkmanagement/volume/bluetooth、`iconSpacing=1`、`scaleIconsToFit=false`。实测右下角从 9 个图标减至 **QQ、电池、蓝牙、WiFi、声音 + 隐藏箭头**，任务栏空间明显释放；左侧「屏幕键盘」按钮与 `run-kbd` 仍可正常唤起 Maliit。
+
+## 2.17 分级睡眠：黑屏 5 分钟后自动进真 s2idle（2026-12-30）
+
+- **原因**：§2.15 虽把 `systemctl suspend`/KDE 菜单睡眠切回真 `s2idle`，但空闲/合盖仍只由 `pwrkey-daemon` 关背光，从不自动挂起；KDE PowerDevil `AutoSuspendAction=0`。日常熄屏时 SoC/DDR/触摸/QQ/Hermes/30 个 systemd 服务全带电，CPU 仍在 0.48–2.8 GHz，用户反馈比安卓耗电明显。
+- **实现**：`/usr/local/bin/pwrkey-daemon.py` 增加 `AUTO_SUSPEND_SEC=300`（备份 `.bak-20261230-autosuspend`）。黑屏且无输入达到阈值后调用 `systemctl --no-block suspend` 进真 `s2idle`；重试间隔 ≥60s，由 `muyu-resume.service` 在唤醒后恢复背光，daemon 检测到背光恢复即重置 `off`/`blank_since`，避免二次挂起。可用 `/run/muyu-auto-suspend-sec`（整数秒，0 禁用）临时调阈值，或建 `/run/muyu-no-auto-suspend` 临时禁止自动睡眠。
+- **效果**：短时拿起仍摸屏即亮（前 5 分钟假睡眠），久置无操作自动真睡省电；久置后需按电源键唤醒。合盖（`lid_closed`）不触发自动真睡，避免保护壳/键盘盖霍尔 latch 误判。
+- **实机验收**：测试阈值 15s → `/tmp/pwrkey-autosuspend.log` 记录 `triggered after 15s blank`，`journalctl -u systemd-suspend.service` 显示 `13:12:17 Performing sleep` → `13:12:56 System returned from sleep`，`suspend_stats success: 1, fail: 0`；唤醒后背光 `500`/`bl_power=0`、`usb0 172.16.42.1`、蓝牙 `Powered: yes`、`focus_pen_ble.py` 在跑、0 failed units。阈值已恢复默认 300s。
+
+## 2.18 焦点笔吸附自动连接 + 反充 bug 修复（2026-12-30）
+
+- **反充误关 bug**：`muyu-pen-charger-lite.py` 把系统上报的 `pen_soc=255`（电量未知/未读到）直接写进状态并参与 `pen_soc >= 100` 判断，吸附 15 秒后误判「100% 充满」写 `reverse_chg_mode=0` 关掉 Qi TX，导致笔吸上了却没充起来、也没电发 BLE 广播。修复：仅 `0 <= pen_soc <= 100` 视为有效电量，否则置 `-1`，且 100% 切断条件限 `0 <= pen_soc <= 100`（备份 `.bak-20261230-soc255`）。修复后实测吸附：`reverse_chg_mode=1`、`pen_soc=98~100`、`tx_vout=6283mV`、`tx_iout=243mA`（约 1.5W），取下/吸附边沿正常。
+- **吸附自动连接守护**：新增 `/usr/local/bin/muyu-pen-auto-connect.py` + `muyu-pen-auto-connect.service`（enabled）。监听 `pen_hall3` 的 1→0 吸附边沿与 `pen_place_err` 归零边沿：若已有 `/etc/muyu/pen_mac` 则立即 `systemctl restart focus-pen-ble.service` 重建 L2CAP ATT 压感/侧键连接；若没有 MAC 则启动 20s BLE LE 扫描，按名称（含 `Xiaomi Focus Pen`/`P81c`/`小米焦点`/`触控笔` 等）发现笔并写入 `/etc/muyu/pen_mac` 后重启桥。取下时刻意保持 BLE 连接，保证拿起即写。写 `/run/muyu-pen-connect-now` 可手动触发一次扫描。`focus_pen_ble.py` 同步扩充中文名称匹配（备份 `.bak-20261230-autoconnect`）。
+- **已闭环（MAC 已取得）**：Linux 侧主动 BLE 扫描收不到广播，但 Android/HyperOS 侧有现成配对记录：`adb shell "su -c 'grep -i -A8 \"Focus\" /data/misc/bluedroid/bt_config.conf'"` 得到 `[<笔MAC>]`（`Name = Xiaomi Focus Pen`，`DevType=2` LE），已写入 `/etc/muyu/pen_mac` 并同步进仓库 rootfs（SHA256SUMS 已加）。实测：`focus-pen-ble` 启动后 `bluetoothctl info` 显示 `Connected: yes`，日志 `connected to <笔MAC> (native L2CAP ATT)`；`bluetoothctl disconnect` 后触发 `/run/muyu-pen-connect-now`，auto-connect 日志 `manual: reconnect saved MAC <笔MAC>`，2 秒内恢复连接，`pen_ble_state` 写入 `0 0 0` 空闲状态。笔尖压感/侧键真实数值仍需用户实际书写/按键复测。
+- **安卓侧参考**：`adb shell dumpsys bluetooth_manager` 里地址被脱敏为 `XX:XX:XX:XX:5E:74`，完整 MAC 需 root 读 `/data/misc/bluedroid/bt_config.conf`（HyperOS 17，Magisk `su` 可用）。切系统：`adb reboot bootloader` → `fastboot set_active b` → `fastboot reboot` 约 30s 回 Linux（SSH 172.16.42.1）。
+
+## 2.19 焦点笔吸附弹窗 + 隐藏托盘电量图标（2026-12-30）
+
+- **吸附弹窗**：`/usr/local/bin/muyu-pen-popup.py`（GTK3，以 ygf 运行）在屏幕顶部居中显示 320x92 圆角白色卡片：笔图标 + 「小米焦点笔」+ 电量百分比（如 `98%`，未知时 `--`）+ 状态文字（`正在充电` 绿色 / `已充满` / `未在充电`），3.2 秒自动关闭。由 `muyu-pen-ui.py` 监听 `/run/muyu-pen-charger.json` 的 `attached` 上升沿触发（等 `pen_soc` 有效最多 2.5s，边沿吸附时默认按「正在充电」显示）；手动触发 `touch /run/user/1000/muyu-pen-popup-now`。
+- **顶部/无边框/不占任务栏**：KWin 5.27 规则 `/home/ygf/.config/kwinrulesrc` 新增 `[penpopup]`：按 `wmclass=muyu-pen-popup`（Exact）+ `title=muyu-pen-popup` 匹配，强制 `noborder/above/skiptaskbar/skippager/skipswitcher/acceptfocus=false`、`position=506,14`（逻辑屏 1333x890，x 居中）、`positionrule=2`。修改后 `qdbus org.kde.KWin /KWin reconfigure` 生效。
+- **隐藏托盘电量图标**：`/usr/local/bin/muyu-pen-ui.py` 常驻（start-plasma 自启，ygf）：轮询 charger.json，注册 `org.kde.StatusNotifierItem`（`org.kde.muyu.PenTray`，`Status=Passive` 进隐藏区）显示 64x64 电池图标：白描边 + 电量填充（充电绿 / 非充电蓝 / <20% 红）+ 白色数字百分比，ToolTip「小米焦点笔 · 98% · 正在充电」；左键点击图标弹一次当前电量弹窗。注意 SNI `IconPixmap` 需 **大端 ARGB（A,R,G,B）** 字节序，KDE 端 `ntohl` 后按 `QImage::Format_ARGB32` 解析（小端 BGRA 会显示成错色方块）；面板为深色，图标用浅色描边/白字。
+- **验证**：`qdbus org.kde.StatusNotifierWatcher /StatusNotifierWatcher ... RegisteredStatusNotifierItems` 返回 `org.kde.muyu.PenTray/StatusNotifierItem`；Active 测试截屏确认电池图标渲染正确，切回 Passive 后托盘主区不再显示（仅隐藏区箭头内）；真实吸附日志 `13:47:33 attach edge detected` → `13:47:34 popup soc=91 charging=True`、`13:48:34 popup soc=99 charging=True`，截屏确认顶部小卡片外观。仓库同步 `muyu-pen-ui.py`、`muyu-pen-popup.py`、`kwinrulesrc`、`start-plasma`，SHA256SUMS 96 项校验通过。
+
+## 2.20 可配置的自动睡眠时间 + 睡眠前自动锁屏（2026-12-30）
+
+- **背景**：KDE「系统设置 → 电源管理」里自动挂起被禁用（`powermanagementprofilesrc` 的 `AutoSuspendAction=0`、DPMS `idleTime=0`，§2.11），页面不提供「熄屏后多久睡眠」；之前的 300s 阈值写死在 `pwrkey-daemon.py` 且临时覆盖文件在 `/run`，重启即失效。
+- **持久配置**：`/home/ygf/.config/muyu-power.conf`（ygf 所有）：
+  ```
+  auto_suspend_minutes=5   # 熄屏后多少分钟进入 s2idle，0=不自动睡眠，上限 240
+  lock_on_suspend=true     # 进入睡眠前是否自动锁屏
+  ```
+  `pwrkey-daemon.py` 每轮循环读取，改动即时生效（配置变化会在 `/tmp/pwrkey-autosuspend.log` 记 `config auto_suspend=Ns lock_on_suspend=0/1`）；`/run/muyu-auto-suspend-sec`（秒级）与 `/run/muyu-no-auto-suspend` 仍优先，供测试/临时禁用。
+- **设置窗口**：`/usr/local/bin/muyu-power-settings.py`（GTK3，KDE Wayland 下可用）+ 应用菜单入口 `/usr/share/applications/muyu-power-settings.desktop`（「睡眠设置」，设置分类；开始菜单搜索「睡眠」也能找到）。界面：熄屏后分钟数（SpinButton，0=不自动睡眠，不可文本聚焦避免触摸键盘弹出）、说明与当前值提示、`进入睡眠前自动锁屏` 复选框；改动即时写入配置并提示「已保存，立即生效」；若存在 `/run/muyu-auto-suspend-sec` 覆盖会在界面显示黄色提醒。
+- **睡前锁屏（2026-12-30 深夜修正）**：自动挂起触发时若 `lock_on_suspend=true`，先调用 `lock_session()`（`runuser -u ygf -- qdbus org.kde.screensaver /ScreenSaver Lock`，记录 `/tmp/pwrkey-lock.log`），随后 `wait_screen_locked(5s)` 轮询 `org.kde.screensaver /ScreenSaver GetActive` 直至返回 `true` 再 `systemctl --no-block suspend`（原先固定 sleep 0.8s 会在锁屏界面还没起来时就挂起，唤醒后可能黑屏/锁屏没生效）；`/run/muyu-fake-sleep-bl` 写入当前亮度供唤醒脚本恢复背光。另 `start-plasma` 写入的 `kscreenlockerrc` 改为 `LockOnResume=true`（KDE 原生「恢复时锁定」）。
+- **验收**：控件信号（spin 7/0、复选关/开）→ 配置写入/还原正确、提示文字更新、daemon 日志立即跟随（`lock_on_suspend` 0↔1、`auto_suspend` 60s/300s）；自然熄屏 + `/run/muyu-auto-suspend-sec=10` 测试：22:02:36 `/tmp/pwrkey-autosuspend.log` 记录 `triggered after 10s blank lock=1`，`journalctl` 见 `runuser ... session opened for user ygf`（锁屏 D-Bus 调用）；随后系统进入 s2idle（`usb0` SSH 断开）。**后续实测（22:25，15s 阈值）**：日志 `22:25:29 triggered after 15s blank lock=1 locked=1`、`22:25:28 lock rc=0`、`/run/muyu-fake-sleep-bl=500`；22:26:30 按电源键唤醒后 `PM: suspend exit`、`muyu-resume.service` 完成、背光恢复 `brightness=500/bl_power=0`、`qdbus org.kde.screensaver /ScreenSaver GetActive` 返回 `true` 且 `kscreenlocker_greet --immediateLock` 在运行（停在锁屏，需密码解锁）。**踩坑记录**：22:02 那次唤醒后黑屏，是因为旧逻辑挂起前屏幕已被 blank 到 0 且没写亮度恢复文件，用户长按电源键触发硬件复位重启（日志中止、开机时间重置、`/run` `/tmp` 清空），不是睡眠本身崩溃；本轮已修复。之前 `/run/muyu-auto-suspend-sec` 测试残留已删。
+- **同步**：仓库新增 `muyu-power-settings.py`、`muyu-power-settings.desktop`、`muyu-power.conf`，更新 `pwrkey-daemon.py`；`SHA256SUMS` 107 项校验通过（并把上一轮未入账的托盘 DnD 待部署文件一并纳入清单）。
+
+## 2.21 托盘拖拽自定义（Windows 式：排序/拖入隐藏/拖出）+ 显示桌面移到最右（2026-12-30 深夜）
+
+- **需求**：像 Windows 一样拖动右下角托盘图标自定义顺序、拖出面板即收进隐藏区、从隐藏弹窗拖出即回到托盘；并把右下角最左边的「显示桌面」方块移到最右。
+- **实现（Plasma 5.27 原生不支持，改 QML + 辅助守护）**：
+  - `/usr/local/share/muyu/tray-dnd/`（由 `muyu-tray-dnd.sh` 幂等覆盖安装到 `/usr/share/plasma/plasmoids/org.kde.plasma.private.systemtray/contents/ui/`，原文件备份 `*.orig-muyu-tray`）：`main.qml` 新增 `Instantiator` 镜像 `nativeInterface.systemTrayModel` 每个 item（含 `trayMirrorById`、`trayVisibleList`/`trayHiddenList` 两个有序 `ListModel`、`syncTrayList` 增量同步、按 `shown/hidden` 顺序排序）；`HiddenItemsView.qml` 用有序模型；`items/AbstractItem.qml` 长按/移动超 12px 进入拖拽、松手提交，`MouseArea` 提高 `z:1` 使它盖在 plasmoid 子控件上层（否则电池/音量等 plasmoid 的点击被内部 MouseArea 吃掉），点击/滚轮/右键仍走原代理信号转发；`items/ItemLoader.qml` 接受镜像对象；`items/StatusNotifierItem.qml` 把原大写角色改成小写镜像属性（`model.Service/Id/Title/Icon/...` → `model.service/notifierId/notifierTitle/icon/iconName/...`，QML 不允许大写属性名）；`TrayDragGhost.qml` 拖动浮标 + 「松手隐藏到托盘」/「松手移到托盘显示」提示。
+  - `/usr/local/bin/muyu-tray-order.py`：本机 `127.0.0.1:38765` HTTP 小服务，`GET/POST /order` 读写 `/home/ygf/.config/muyu-tray-order.json`（Plasma 5.27 QML 写 `Plasmoid.configuration.shownItems` 只改内存不落盘，所以用外部文件持久化）；`start-plasma` 里随桌面自启。
+  - **踩坑**：① QML 属性不能大写开头，需给委托改用小写角色；② `AbstractItem.qml` 原第 18-19 行 `hiddenTasks.cellHeight` 在 main.qml 作用域未定义（隐藏区才会定义），改用 `root.hiddenLayout` 并判空；③ tabletMode 下 autoSize 的 `itemSize` 原依赖 `root.width`，而 `root.width` 又来自 `mainLayout.implicitWidth`→`cellWidth`→`itemSize`，初始化宽度 0 时会把托盘锁成小圆点（偶发），改为只用面板厚度 `gridThickness / rowsOrColumns` 计算后稳定；④ `beginTrayDrag` 原用 `item.isActive`（AbstractItem 无此属性）导致 mode 恒为 hidden，改为 `item.inVisibleLayout ? "visible" : "hidden"`。
+- **验证（uinput 虚拟指针 `/dev/uinput`，物理坐标=逻辑×2.4）**：托盘内把音量拖到最左 → JSON `shown` 更新且面板顺序变化；把 WiFi 向上拖出面板 → 进 `hidden` 且面板消失；点 `^` 打开隐藏弹窗把「网络」拖出弹窗 → 回到 `shown` 末尾、弹窗自动收起；`http://127.0.0.1:38765/order` 返回 200；重启 plasmashell 后顺序保持（连续重启 3 次图标尺寸稳定）。最终用户可见顺序恢复 `电池 → 蓝牙 → WiFi → 音量`，隐藏区 `通知 / 小米焦点笔 / 显示器配置`。
+- **显示桌面移到最右**：`/home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc` 面板 `AppletOrder=3;4;5;7;8`（原 `3;4;8;5;7`），即 kickoff、icontasks、systemtray、digitalclock、showdesktop；该文件已同步回仓库。
+- **同步**：`SHA256SUMS` 108 项校验通过（含全部 tray-dnd 文件、`muyu-tray-dnd.sh`、`muyu-tray-order.py`、`start-plasma`、`pwrkey-daemon.py`、appletsrc）。
+
+## 2.22 睡眠锁屏竞态修复：唤醒后「桌面点不动 / 触摸失效」（2026-12-30 22:40）
+
+- **现象**：22:26 按电源键从 s2idle 唤醒后，屏幕显示桌面但不是正常可用的锁屏，触摸完全无反应（用户在桌面点不动，系统 `org.kde.screensaver /ScreenSaver GetActive=true`、`kscreenlocker_greet --immediateLock` 仍在运行）。
+- **定位**：`/tmp/plasma.log` 出现 70 次 `kwin_core: Detected a touch move that never has been down, discarding` + 2 次 `Detected a touch that never started`。对照 KWin 5.27.11 源码（`src/wayland/seat_interface.cpp:1079/1119`）：`notifyTouchDown()` 在 `!focusedTouchSurface()` 时直接 return（`globalTouch.ids` 无记录），随后的 motion/up 就报这两条；锁屏态下 `LockScreenFilter`（`src/input.cpp`）仅在 `touchSurfaceAllowed()` 为真时转发触摸，而 `focusedTouchSurface` 来自 `findToplevel()` —— 锁屏时只接受 `isLockScreen() && readyForPainting()` 的窗口。即：锁屏窗口未就绪 → 触摸全部丢失、屏幕停留在下层桌面/壁纸。
+- **根因**：`pwrkey-daemon.py` 自动挂起前 `lock_session()` + `wait_screen_locked()` 只等 `GetActive=true`（KSldApp 进入 `AcquiringLock` 就立即返回 true，此时 greeter 进程可能还没启动/首帧未呈现），再 `sleep 0.3` 就冻结系统。22:25 那次 0.3s 后即进入 s2idle，`kscreenlocker_greet` 在启动中途被冻结，唤醒后锁屏表面一直未就绪。不是「锁屏本身不工作」，是锁屏与挂起之间的竞态。
+- **修复**：`pwrkey-daemon.py` 新增 `_greeter_pid()` 与 `wait_lock_screen_shown(proc_timeout=8.0, settle=2.5)`：`GetActive=true` 后再等 `kscreenlocker_greet` 进程出现，并在此基础上再 settle 2.5s 才写 `/run/muyu-fake-sleep-bl` 并 `systemctl --no-block suspend`；日志追加 `greeter=1/0`（`/tmp/pwrkey-autosuspend.log`、`/tmp/pwrkey-lock.log`）。去掉原来的 `sleep 0.3`。
+- **本次处置**：坏掉的会话无法软解锁（`SetActive false` 返回 false；`Lock` 无效），先杀 `kscreenlocker_greet` 后 kwin/plasmashell 也随之退出（整个用户会话结束），改用 `systemctl restart muyu-desktop.service`（内部 `switch-desktop kde` → `start-plasma`）拉起重启全新会话即恢复（**以后同类故障直接 `systemctl restart muyu-desktop`，不要单独 kill greeter**）；重启前清掉残留 `/run/user/1000/wayland-0*`、`/tmp/.X11-unix/X0`、`/tmp/.X0-lock`。新会话启动后 `muyu-lock-on-boot.py` 正常锁屏，用户输入密码解锁成功（`GetActive=false`）；触摸屏设备状态干净（`BTN_TOUCH=0`）。
+- **同步**：`pwrkey-daemon.py` 已部署并 `systemctl restart pwrkey-daemon.service`，日志 `config auto_suspend=300s lock_on_suspend=1`；测试阈值 `/run/muyu-auto-suspend-sec=15` 待复测后删除。
+- **对照验证（23:03–23:08，先锁屏约 50s 再睡）**：手动 `Lock` → 等锁屏稳定 → `systemctl suspend`（RTC 无关，`23:04:01` 进 `s2idle`、`23:04:48` 唤醒）。唤醒后：虚拟键盘注入触发 PAM 校验、虚拟指针可移动光标；用户手指触摸 7 次全部在 `/dev/input/event2` 正常上报（`BTN_TOUCH 1/0`、`ABS_MT_TRACKING_ID`、`ABS_MT_POSITION_X/Y`，每次 0.11–0.36s），`maliit` 虚拟键盘弹出、`GetActive=false` 已解锁，`/tmp/plasma.log` 0 条触摸告警。→ **锁屏稳定后再睡，唤醒后触摸/键盘/解锁链路全程正常**；问题确认集中在「锁屏刚发起几秒内就冻结」的竞态。
+- **23:12 加强修复**：复查旧日志发现 22:42/22:52 两次 `greeter pid=17012 up after 0.0s` 是误判——旧 `_greeter_pid()` 用 cmdline 子串扫描，把含 `kscreenlocker_greet` 字样的远程 ssh/pgrep 命令也当成了 greeter（所以那两次其实仍只等了 ~3s，等于没等）。改为：① `_greeter_pid()` 按 `/proc/<pid>/exe` 指向 `.../libexec/kscreenlocker_greet` 精确识别；② 新增 `_kwin_session_id()`（读 `kwin_wayland` 的 `XDG_SESSION_ID`）与 `_locked_hint_true()`（`loginctl show-session <id> -p LockedHint == no`→`yes`，对应 `KSldApp::lockScreenShown()`，即 KWin `LockScreenPresentationWatcher` 在锁屏窗口首帧 `framePresented` 或 1s 兜底计时后触发）；③ `wait_lock_screen_shown(total_timeout=15.0, hint_wait=6.0, settle=3.0)`：等 greeter 真实进程 + `LockedHint=yes`（最多等 6s），之后再 settle 3s；日志输出 `lock_wait: greeter pid=... at Xs lockedhint=yes@Ys settle=3.0s total=Zs`。已部署重启并重新设 `/run/muyu-auto-suspend-sec=15` 待复测（临时文件 `/etc/muyu/no-boot-lock` 暂留，验完删除）。
+
+## 2.23 真正根因：守护脚本用 `runuser` 调会话总线 → 新建 logind 会话 → KWin 丢失 DRM master（2026-12-30 23:20）
+
+- **症状**：按 15s 阈值复测后屏幕全黑；充电提示音正常；`GetActive=true`、`kscreenlocker_greet` 存活；`/tmp/plasma.log` 出现 `kwin_wayland_drm: Setting dpms mode failed!`；`/sys/class/drm/card0-DSI-1/dpms=Off`、`enabled=disabled`、`/sys/kernel/debug/dri/0/crtc-0/status` 为 `crtc:106 width:0 height:0`；让 KWin 截屏（`ScreenShot2`）24s 超时（合成器不再出帧）。
+- **定位过程**：打开 `/sys/module/drm/parameters/debug=0x1f` 后 `kscreen-doctor --dpms on`，dmesg 显示 `comm="kwin_wayland" ... DRM_IOCTL_MODE_ATOMIC ... ret=-13`（`-EACCES`）。对照内核源码：7.4 内核 `DRM_IOCTL_MODE_ATOMIC` 已带 `DRM_MASTER` 标志（`drivers/gpu/drm/drm_ioctl.c`），非 master 直接 `-EACCES`。查看 `/sys/kernel/debug/dri/0/clients`：故障时 `systemd-logind master=n`、`kwin_wayland master=n`（没人持 master）；正常会话里 `systemd-logind master=y`（其打开的 drm_file 经 SCM_RIGHTS 共享给 KWin 使用）。
+- **根因**：`pwrkey-daemon.py::_screensaver_dbus()` 用 `runuser -u ygf -- ... qdbus org.kde.screensaver`，`runuser` 走 PAM → `pam_systemd` 在 seat0 新建一个 ygf 的 logind 会话（journal 可见：`New session c12/c13` 对应 23:15:57/58 的 `Lock`+`GetActive` 两次调用；`c14/c15` 对应 23:22:52；更早 `c4/c5`(22:25)、`c7/c8`(22:42)、`c9/c10`(22:52) 一一对应历次自动睡眠）。新会话成为 seat0 活动会话 → KWin 的会话 `c11/c16` 被置为 `Active=no State=closing`，logind 在设备停用时对共享 DRM fd 调用 `drmDropMaster` → KWin 失去 master → 之后所有原子提交（包括把 DPMS 从 Off 打开、以及正常合成翻页）全部 `-EACCES` → 合成器冻结在最后一帧/黑屏。锁屏界面因此永远等不到首帧（`readyForPainting()` 为假），`LockScreenFilter` 丢弃全部触摸并刷 `Detected a touch move that never has been down` —— §2.22 看到的"锁屏竞态"其实是这一 master 丢失的**后果**；23:03 手动对照（用 ssh 环境下的 runuser，带 `XDG_SESSION_ID` 不新建会话）刚好没触发 master 丢失，所以正常。
+- **修复**：`_screensaver_dbus()` 改用 `setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all /usr/bin/env HOME=/home/ygf USER=ygf LOGNAME=ygf XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus qdbus ...`（只 `setresuid`，不经 PAM，不新建 logind 会话）。已验证：调用 `GetActive` 成功且 `journalctl` 无新 ygf 会话。`wait_screen_locked`/`wait_lock_screen_shown` 的等待逻辑保留。
+- **验证（23:29:32 阈值 15s + RTC 50s 唤醒自测）**：写背光 0 模拟息屏 → `23:29:51` 触发（`lock_wait: greeter pid=30335 ... settle=3.01s`）→ `23:29:53` 进 s2idle → `23:30:24` RTC 唤醒。唤醒后：`backlight=500/bl_power=0`、`dpms=On`、`crtc:106 width:3200 height:2136`、`logind master=y`、未出现任何 `dpms mode failed`、无触摸告警、无新增 ygf 会话；移动虚拟指针时 `crtc-0/status` 帧计数 `7→207`（73fps）证明显卡合成正常；`novatek: NT36532 ready`、触摸 IRQ 约 120 次/秒正常；`GetActive=true`、`kscreenlocker_greet` 正常。另有对比：单独写 `brightness=0` 不会改变 DPMS（仍 `dpms=On`、crtc 活跃），所以息屏路径本身没问题。
+- **真实解锁确认（23:30–23:33）**：RTC 自测唤醒后（锁屏界面），用户用手实际碰屏并解锁成功：`GetActive=false`、`kscreenlocker_greet` 退出、`LockedHint=no`、`clients` 中 `systemd-logind master=y`；KWin `ScreenShot2` 截图正常（桌面壁纸/图标/面板/时钟 23:33 完整出帧），`crtc:106 width:3200 height:2136`、`backlight=500/bl_power=0`。
+- **临时项清理**：`/run/muyu-auto-suspend-sec`（15s）与 `/run/muyu-no-auto-suspend` 已删，恢复 `muyu-power.conf` 的 5 分钟；`/etc/muyu/no-boot-lock` 已在用户确认解锁成功后删除（开机锁屏恢复启用）。设备上 `pwrkey-daemon.py` 与仓库 `SHA256SUMS` 一致（`f3276ef6…`）。测试日志副本 `/tmp/plasma-black-2320.log`。
 
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| WiFi 自动连接 | ❌ | `wlan0` 为 unmanaged/未保存配置，重启后需手动连；维护依赖 USB NCM。后续可配 `wpa_supplicant.conf`/NetworkManager |
+| WiFi | ✅ 基本可用 | `ath12k/wcn7850` 正常，NetworkManager 管理 `wlp1s0`，`<家庭WiFi>` 已保存且 `autoconnect=yes`；本轮新内核重启后已自动连上（`<平板局域网IP>`）。此前连不上是屏幕键盘重复输入把密码打成 16 个 8（见 §2.9）。设备上的 `muyu-wifi-watchdog.py`（wpa_supplicant+udhcpc 兜底）当前未运行，留作备用 |
+| 触摸屏重复输入 | ✅ 已修复 | 内核补丁 0042（空白帧保持触点），`boot_touchfix.img` 已刷入 `/dev/sde39` 并重启生效（`uname -a` = `#5`）；见 §2.9 |
+| 原装磁吸键盘 / 手写笔 | ✅ 吸附充电 + 自动连接 + 弹窗/托盘已闭环 | 键盘 0041 修复仍在镜像里，待带键盘复测；焦点笔磁吸检测与 Qi 反充已实测正常（§2.18），笔 MAC `<笔MAC>` 已从安卓配对记录取得并写入 `/etc/muyu/pen_mac`，实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT；吸附弹窗 + 隐藏托盘电量图标见 §2.19；笔尖压感/侧键数值待用户实际书写复测 |
 | 合盖事件细分 | ⚠️ 部分 | 已确认保护壳/键盘盖合盖触发 `SW_LID`（code=0）；键盘 360° 反折触发 `SW_TABLET_MODE`（code=1）只记日志，未做平板模式逻辑 |
-| 休眠 / 休眠（hibernate） | ❌ 未启用 | 只有 suspend（`/sys/power/state mem`）入口；hibernate 需 swap 分区 + `boot_b` cmdline 加 `resume=` 并重建 boot 镜像，未验证；suspend 有耗电 |
-| 侧边指纹 | ⛔ 不碰 | 依赖 RPMB/安全芯片绑定，未经用户确认不改动指纹录入/TA，保留 HyperOS 兜底 |
-| 红外遥控 | ❌ 未适配 | 内核/DTS 原有 IR 补丁，但用户态未接；不影响日常 |
-| 屏幕键盘中文候选 | ⚠️ 基础可用 | 自研键盘通过 fcitx5 输出中文，但无候选词条 UI（需看 fcitx5 候选窗是否在键盘上方弹出） |
+| 息屏 / 睡眠 / 休眠 | ✅ 分级睡眠（摸屏即亮 + 久置真睡，时长/锁屏可设置，唤醒亮屏并锁屏） | `pwrkey-daemon` 空闲 60s/合盖只写背光（`brightness=0`），摸屏/按键即亮；持续黑屏达到 `~/.config/muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟，0=不自动睡眠）后自动 `systemctl suspend` 进真 `s2idle`（按电源键唤醒），睡前按 `lock_on_suspend` 调 KDE 锁屏并确认 `GetActive=true`、真实 `kscreenlocker_greet` 进程已启动且 `loginctl` `LockedHint=yes` 后再 settle 3s 才挂起（§2.22），调会话总线用 `setpriv` 而非 `runuser`（§2.23：否则新建 logind 会话会让 KWin 丢 DRM master，唤醒后黑屏/点不动）、保存亮度供唤醒恢复（§2.20/§2.22）；设置入口为应用菜单「睡眠设置」（`muyu-power-settings.py`）。开始菜单睡眠与 `systemctl suspend` 同样走真 `s2idle`；睡眠前后由 `muyu-sleep-hooks.sh`/`muyu-resume.service` 保护蓝牙/笔桥/USB 网络。hibernate 未启用 |
+| 侧边指纹 | ⛔ 不碰 | GitHub 已有 `yym108`（`userspace/muyu-fprintd`）与 `zeroHYH`（`device/fingerprint/`）两套同型号实现，均需访问 UFS RPMB / KeyMint 签发 Gatekeeper HAT；`zeroHYH` 实测会致 Slot A HyperOS 报 `-33 (KM_ERROR_INVALID_KEY_BLOB)` 无法解密 `/data`，且两系统指纹互斥、无法共存。保留 HyperOS 兜底，不做指纹 |
+| 红外遥控 | ⚠️/❌ 未验证 | 内核/DTS 原有 IR 补丁、用户态有 `muyu-ir`，但本轮未复测；不影响日常 |
+| 屏幕键盘 | ✅ 英数可用 / ⚠️ 中文 | 已改用 KWin `--inputmethod` + Maliit（`en`,`zh-hans` 拼音）；英数、退格等正常，拼音中文候选尚未充分验证（见 §2.3） |
 | `kscreen-doctor` 稳定性 | ⚠️ | 曾在 ygf 会话下出现 `malloc_consolidate()` 崩溃/需 `QT_QPA_PLATFORM=wayland`；设置里改缩放前先备份配置 |
-| 首次开机时间/时钟 | ⚠️ | PMIC RTC 不支持写时间，靠 `muyu-timesync` 保存时间戳 + NTP/代理 HTTP Date 对时；断网重启可能时间偏 |
+| 首次开机时间/时钟 | ✅ 已修复 | `/usr/local/bin/muyu-timesync`（挂入 `muyu-init`）开机先从 `/var/lib/muyu-time` 恢复时间戳再用 HTTP Date 校准，多次内核重启后北京时间正确，Chrome 证书报错/`q.qq.com` 白屏随之恢复 |
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
 
 ## 4. 安全与边界（给接手者的红线）
@@ -127,8 +274,15 @@ cat /sys/class/leds/nanosic::kbd_backlight/brightness
 # 锁屏 / 桌面
 runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   qdbus org.kde.screensaver /ScreenSaver GetActive
-# 屏幕键盘
-python3 -c 'import socket;s=socket.socket(socket.AF_UNIX);s.connect("/run/user/1000/touch-kbd.sock");s.send(b"status");print(s.recv(64))'
+# 屏幕键盘（KWin + Maliit）：visible 应为 true/false，键盘图标点击即切换
+runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Get org.kde.kwin.VirtualKeyboard visible
+ps -eo args | grep -E '[m]aliit-keyboard|[k]win_wayland'
+# 触摸屏（0042 后一次按压应只有一个 tracking id 周期）
+evtest /dev/input/event2
+# WiFi
+nmcli -t -f NAME,TYPE,DEVICE,ACTIVE connection show --active
+hostname -I
 # 缩放
 runuser -u ygf -- env XDG_RUNTIME_DIR=/run/user/1000 QT_QPA_PLATFORM=wayland kscreen-doctor -j | grep -i scale
 # 电源/合盖日志

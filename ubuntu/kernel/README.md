@@ -1,4 +1,4 @@
-# 内核部分：Nanosic WN8030 磁吸键盘驱动修复
+# 内核部分：Nanosic WN8030 磁吸键盘驱动修复 + Novatek NT36532 触摸屏防抖（0042）
 
 ## 文件
 
@@ -48,3 +48,20 @@ cp hid-nanosic-wn8030.c drivers/hid/hid-nanosic-wn8030.c
   - offset `12`（4 字节小端）= `0`（本方案无单独 ramdisk）；
   - 头之后直接跟 `Image` + `dtb`，文件总长按 4096 字节对齐补零。
 - 刷入后校验：`fastboot getvar current-slot` 为 `b`；`uname -a` 显示新编译时间。
+
+
+---
+
+## 0042：Novatek NT36532 触摸屏——单次按压被拆成多次触点（屏幕键盘重复字符）
+
+- **补丁正本**：仓库根 `kernel/patches/0042-Input-novatek-nt36532-spi-hold-contacts-across-brief-blank-frames.patch`
+  （对应主线 `drivers/input/touchscreen/novatek-nt36532-spi.c`，基于 0001–0041 之后的状态，SHA256 `b7795ebce52eeea213d3aaf1c59fcfe2ffb68dda3d07a5e94319e99f64e0b384`，`git apply` 可干净应用）。
+- **现象**：Ubuntu 桌面弹出 Maliit 屏幕键盘后，点一下 `8` 会打出 `88`；输 WiFi 密码 `<WiFi密码>` 实际提交成 16 个 `8`，导致密码错误连不上。输入框里也偶发单字母重复。
+- **根因**：`evtest /dev/input/event2`（Novatek NT36532 Touchscreen）显示一次物理按压被上报成 2~3 个独立触点周期：
+  `ABS_MT_TRACKING_ID=0` 按下 → 约 16 ms 后 `TRACKING_ID=-1` 松开 → 约 8 ms 后新 `TRACKING_ID` 再次按下。
+  原因是热图解析偶发 1~2 帧信号低于检测阈值（`max_pos < 80` 或没有超过 `NVT_TOUCH_THRESH` 的局部极大值），旧驱动每帧空白都立即释放触点，下一帧又新建 tracking id。Maliit 对每次按下提交一个字符，于是出现重复。同时 KWin 日志可见 `TouchPointPressed without previous release event`。
+- **修复**（`NVT_BLANK_HOLD = 2`）：在 `struct nvt_ts_data` 记录上一帧有效触点 `last_pos[NVT_MAX_TOUCHES]` / `last_count` 与连续空白帧计数 `blank_cnt`。
+  - 解析到有效触点：保存 `last_pos/last_count`，`blank_cnt = 0`。
+  - 空白帧（`max_pos < 80` 或 `!count`）：若 `was_touching && blank_cnt < NVT_BLANK_HOLD`，则按 `last_pos/last_count` 重发触点并返回（不释放）；连续空白超过 2 帧才走正常释放。真实抬手会持续多帧空白，所以释放只延迟约 25 ms。
+- **编译/刷机**：平板重启后 RTC 回到 1971，源码 mtime 可能比当前时间“更新”导致 `make` 跳过编译；先 `date -s "2026-12-28 06:12:00"` 再 `touch` 源码并增量编译。生成的 boot 镜像 `boot_touchfix.img`（62,140,416 B，SHA256 `9d19072779ac54d2351272df6214fcf6b9be19e2bbdf2518fc25c1a34ad96e68`）沿用 `boot_kbd2.img` 的前 4096 字节头，仅改 offset 8/12，已写入 `/dev/sde39`（`boot_b`）。`uname -a` 为 `7.4.0-muyu-slim #5 ... Mon Dec 28 06:12:07 CST 2026`。
+- **验证**：重启后在屏幕键盘点 `8` 只出现一个 `8`，连续输入 WiFi 密码可一次连上（详细步骤见 `docs/STATUS.md` §2.9）。

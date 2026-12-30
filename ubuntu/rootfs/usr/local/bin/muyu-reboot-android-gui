@@ -2,9 +2,9 @@
 # Safe confirmation dialog before switching UFS boot slot to A and rebooting to HyperOS.
 export QT_QPA_PLATFORM=wayland
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
-export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}
-export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/0/bus}
+export XDG_RUNTIME_DIR=/run/user/1000
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 
 if kdialog --title "重启回安卓" --yesno "确定要重启进入 HyperOS（安卓系统）吗？\n保存好当前工作，点击是后立即切换并重启。"; then
-    exec /usr/local/bin/boot-android
+    exec sudo -n /usr/local/bin/boot-android
 fi

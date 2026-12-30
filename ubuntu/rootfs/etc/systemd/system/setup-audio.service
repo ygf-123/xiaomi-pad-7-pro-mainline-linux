@@ -1,0 +1,13 @@
+[Unit]
+Description=MUYU ADSP audio codec setup
+After=systemd-udev-trigger.service
+Before=muyu-audio-server.service muyu-desktop.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+ExecStart=/usr/local/sbin/setup-audio
+
+[Install]
+WantedBy=multi-user.target
