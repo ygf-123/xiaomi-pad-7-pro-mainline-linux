@@ -93,7 +93,7 @@ sync; echo b > /proc/sysrq-trigger    # 可靠重启（systemd 下 /sbin/reboot 
 
 ## 7. 建议的下一步（按价值排序）
 
-1. ~~补齐仓库缺失的最终集成脚本~~ ✅ **已完成并持续同步（2026-12-30）**：设备端文件已拉取到 `ubuntu/rootfs/`（**107 个**，含 `SHA256SUMS`，逐文件校验一致；含 systemd 单元、睡眠钩子、焦点笔、托盘拖拽等新增文件；设备本地 `pen_mac` 不入库）。
+1. ~~补齐仓库缺失的最终集成脚本~~ ✅ **已完成并持续同步（2026-12-30）**：设备端文件已拉取到 `ubuntu/rootfs/`（**112 个**，含 `SHA256SUMS`，逐文件校验一致；含 systemd 单元、睡眠钩子、焦点笔、托盘拖拽等新增文件；设备本地 `pen_mac` 不入库）。
 2. ~~WiFi 连接~~ ✅ `ath12k` + NetworkManager 正常；上一轮已确认新内核重启后自动连上已保存的家庭 WiFi。可选：把 `muyu-wifi-watchdog.py` 接进 `muyu-init` 作为兜底，并做断网重连压测。
 3. ~~触摸屏重复输入~~ ✅ 0042 补丁 + `boot_touchfix.img` 已刷入生效；可在真实使用中继续观察是否还有其它触控抖动。
 4. **原装键盘/触控板 + 手写笔复测**：键盘 MiAuth 唤醒后可自愈；焦点笔充电由 `muyu-pen-charger-lite.py` 处理（`pen_soc` 真实路径 `/sys/bus/auxiliary/devices/pmic_glink.power-supply.0/`，已修 `pen_soc=255` 误判满电导致 15s 关 TX 的 bug，实测吸附 `tx_vout=6283mV`/`tx_iout=243mA`）；新增 `muyu-pen-auto-connect.py` + `muyu-pen-auto-connect.service` 监听 `pen_hall3` 吸附边沿，有 `/etc/muyu/pen_mac` 即自动重启 `focus-pen-ble.service` 重建 L2CAP ATT 压感/侧键桥（可取 `/run/muyu-pen-connect-now` 手动触发扫描）。Linux 侧主动 BLE 扫描收不到笔的广播，已改从安卓侧 `su -c grep Focus /data/misc/bluedroid/bt_config.conf` 取得笔的 BLE MAC 并写入设备本地 `/etc/muyu/pen_mac`（不入库），实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT，压感/侧键桥已建立（§2.18）；吸附时顶部小弹窗显示电量/正在充电、隐藏托盘电池图标见 `muyu-pen-ui.py` + `muyu-pen-popup.py` + `kwinrulesrc`（§2.19）；笔尖压感/侧键真实数值待用户实际书写复测。

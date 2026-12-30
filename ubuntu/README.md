@@ -21,14 +21,14 @@ ubuntu/
 │   ├── hid-nanosic-wn8030.c       # 修好的原装磁吸键盘/触控板驱动源码
 │   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
 │   └── README.md                  # 0041/0042 说明与 boot 镜像打包要点
-├── rootfs/                        # 设备端 rootfs overlay（按真实路径镜像，107 个文件；设备本地 `pen_mac` 不入库）
+├── rootfs/                        # 设备端 rootfs overlay（按真实路径镜像，112 个文件；设备本地 `pen_mac` 不入库）
 │   ├── sbin/muyu-init             # 旧无 systemd 启动入口（systemd 回滚路径）
 │   ├── etc/systemd/system/        # systemd 服务单元（muyu-* / pwrkey-daemon / focus-pen-ble ...）
-│   ├── home/ygf/.config/          # 关键桌面配置（kdedrc/kwinrulesrc/muyu-power.conf/appletsrc）
-│   ├── usr/local/bin/             # pwrkey-daemon.py、focus_pen_ble.py、muyu-power-settings.py ...
+│   ├── home/ygf/.config/          # 关键桌面配置（kdedrc/kwinrulesrc/muyu-power.conf/muyu-pen-keys.conf/appletsrc）
+│   ├── usr/local/bin/             # pwrkey-daemon.py、focus_pen_ble.py、muyu-power-settings.py、muyu-pen-keys.py ...
 │   ├── usr/local/sbin/            # start-plasma、switch-desktop、muyu-sleep-hooks.sh ...
 │   ├── usr/local/share/muyu/      # tray-dnd QML（托盘拖拽排序/隐藏）
-│   └── SHA256SUMS                 # 107 项校验值（与设备一致）
+│   └── SHA256SUMS                 # 112 项校验值（与设备一致）
 ├── system/README.md               # overlay 文件清单、设备路径对照与行为说明
 ├── images/
 │   ├── boot_stable_21.img         # 当前 boot_b 镜像（#21，含 0042/0043/0044）

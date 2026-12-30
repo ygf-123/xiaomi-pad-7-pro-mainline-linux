@@ -38,13 +38,13 @@
 | GPU | Adreno 735（Mesa Freedreno） | KDE Plasma 5.27 Wayland 流畅渲染 |
 | 触摸屏 | Novatek NT36532（SPI TDDI） | 补丁 0042 修复触点碎片（点 `8` 不再出两个 `8`）；补丁 0043 支持 s2idle 休眠/唤醒恢复；触摸 IRQ 约 120/s |
 | 磁吸键盘 & 触控板 | Nanosic WN8030 + WN8012 | 补丁 0041：多子包解析 + MiAuth 认证状态机 + 主动初始化；全键位、多点触控板、100 级背光、合盖息屏、休眠重连（键盘需带键盘回装复测） |
-| 焦点触控笔（P81c） | NT36532 THP + BLE L2CAP ATT | 压感/侧键桥接（`focus_pen_ble.py`）、磁吸 Qi 无线反充（修复 `pen_soc=255` 误关）、吸附自动重连（笔的 BLE MAC 为设备本地信息，不在仓库公开）、顶部充电弹窗 + 隐藏托盘电量图标；压感/侧键数值待实际书写复测 |
+| 焦点触控笔（P81c） | NT36532 THP + BLE L2CAP ATT | 压感/侧键桥接（`focus_pen_ble.py`，8191 级压感实测正常）、磁吸 Qi 无线反充（修复 `pen_soc=255` 误关）、吸附自动重连（笔的 BLE MAC 为设备本地信息，不在仓库公开）、顶部充电弹窗 + 隐藏托盘电量图标；三个侧键经「笔键设置」可自定义（默认 PageUp / PageDown / Esc，uinput 转发，支持音量/截图/锁屏/鼠标键等） |
 | Wi-Fi / 蓝牙 | WCN7850（`ath12k` + `hci_qca`） | Wi-Fi 7 / 蓝牙 5.4；补丁 0044 防止 `qca_suspend` 超时中止整机挂起；睡眠钩子 `muyu-sleep-hooks.sh` 负责睡前解绑 UART、唤醒重绑并恢复蓝牙与笔桥 |
 | 音频外放 | 四扬声器 AW88261 + AudioReach | `QUINARY_MI2S_RX`，PipeWire + WirePlumber + UCM2，`muyu-audio-server` |
 | 电源管理 | `pwrkey-daemon.py` + `muyu-power-settings.py` | 60 秒无输入关背光（摸屏/按键即亮）；黑屏达 `muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟）自动进真 `s2idle`，睡前按 `lock_on_suspend` 调 KDE 锁屏并等真实 greeter + `LockedHint=yes` + settle 3s 才挂起（用 `setpriv` 调会话总线，避免 `runuser` 新建会话导致 KWin 丢 DRM master 黑屏）；睡眠前后钩子保护蓝牙/笔桥/USB 网络；KDE 菜单睡眠与 `systemctl suspend` 同样走真 `s2idle` |
 | 屏幕键盘 | KWin `--inputmethod` + Maliit 2.3.1 | 英文/数字/退格正常，预置 `en`、`zh-hans`；任务栏图标 `run-kbd` 切换；接物理键盘时自动抑制弹出（`muyu-vkbd-guard`） |
 | USB-C / 维护通道 | QMP PHY + WCD9395 USBSS | USB NCM 网卡（SSH 生命线）、`ttyGS0` 串口；睡眠唤醒后钩子自动恢复 `usb0` |
-| 桌面体验 | KDE Plasma 5.27 + 自定义 | 中文界面、开始菜单关机/重启/睡眠/睡眠设置、Windows 式托盘（SNI + 拖拽排序/隐藏，`muyu-tray-dnd`）、时间日期在最右、QQ 托盘图标正常（`statusnotifierwatcher`） |
+| 桌面体验 | KDE Plasma 5.27 + 自定义 | 中文界面、开始菜单关机/重启/睡眠/睡眠设置/笔键设置、Windows 式托盘（SNI + 拖拽排序/隐藏，`muyu-tray-dnd`）、时间日期在最右、QQ 托盘图标正常（`statusnotifierwatcher`） |
 | 双系统切换 | Slot A ↔ Slot B | HyperOS 4.0.4.0 侧 Magisk 31.1 + 「切换Linux」磁贴；Ubuntu 侧 `muyu-reboot-android-gui` / `boot-android` |
 | 系统维护 | systemd PID 1 + 自定义服务 | 冷启动 0 failed units；apt 直连阿里云/华为云源、Chrome 官方源、snapd 屏蔽；`muyu-timesync` 恢复时钟 |
 
@@ -89,11 +89,11 @@
 │   │   ├── hid-nanosic-wn8030.c      # 修好的磁吸键盘/触控板驱动（最终版）
 │   │   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
 │   │   └── README.md                 # 0041/0042 说明与 boot 镜像打包要点
-│   ├── rootfs/                       # 设备端 rootfs overlay（按真实路径镜像，107 个文件，SHA256SUMS 校验；不含设备本地的 `pen_mac`）
+│   ├── rootfs/                       # 设备端 rootfs overlay（按真实路径镜像，112 个文件，SHA256SUMS 校验；不含设备本地的 `pen_mac`）
 │   │   ├── sbin/muyu-init            # 旧无 systemd 启动入口（systemd 回滚路径）
 │   │   ├── etc/systemd/system/       # systemd 服务单元（muyu-*、pwrkey-daemon、focus-pen-ble...）
 │   │   ├── home/ygf/.config/         # 关键桌面配置（kdedrc、kwinrulesrc、muyu-power.conf、appletsrc）
-│   │   ├── usr/local/bin/            # pwrkey-daemon.py、run-kbd、focus_pen_ble.py、muyu-power-settings.py ...
+│   │   ├── usr/local/bin/            # pwrkey-daemon.py、run-kbd、focus_pen_ble.py、muyu-power-settings.py、muyu-pen-keys.py ...
 │   │   ├── usr/local/sbin/           # start-plasma、switch-desktop、muyu-sleep-hooks.sh、muyu-vkbd-guard.py ...
 │   │   ├── usr/local/share/muyu/     # tray-dnd QML 补丁（托盘拖拽排序）
 │   │   └── SHA256SUMS                # 与设备一致的校验值

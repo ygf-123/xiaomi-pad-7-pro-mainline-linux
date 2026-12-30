@@ -2,13 +2,13 @@
 
 运行环境：**Ubuntu 24.04.5 LTS (noble) arm64 + KDE Plasma 5.27 Wayland**，**systemd PID 1**（2026-12-30 起；旧无 systemd 启动脚本 `/sbin/muyu-init` 保留作回滚）。桌面会话用户 `ygf`（uid 1000，运行时目录 `/run/user/1000`，会话总线 `unix:path=/run/user/1000/bus`），root 负责硬件守护（由 systemd 单元管理）。
 
-**2026-12-30 已与设备实机逐文件比对并同步**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)，共 **107 个文件**（`SHA256SUMS` 校验通过，自身除外；设备本地 `/etc/muyu/pen_mac` 不入库）。
+**2026-12-30 已与设备实机逐文件比对并同步**，按设备真实路径镜像在 [`../rootfs/`](../rootfs/)，共 **112 个文件**（`SHA256SUMS` 校验通过，自身除外；设备本地 `/etc/muyu/pen_mac` 不入库）。
 
 ```
 rootfs/
-├── SHA256SUMS                      # 107 项校验值（与设备一致）
+├── SHA256SUMS                      # 112 项校验值（与设备一致）
 ├── sbin/muyu-init                  # 旧无 systemd 启动入口（仅回滚用）
-├── etc/systemd/system/             # 16 个 muyu-* 单元 + systemd-suspend.service.d/90-muyu-hooks.conf
+├── etc/systemd/system/             # 17 个 muyu-* 单元 + systemd-suspend.service.d/90-muyu-hooks.conf
 ├── etc/systemd/logind.conf.d/99-muyu.conf
 ├── etc/tmpfiles.d/muyu.conf
 ├── etc/pam.d/{kde,runuser} + etc/security/pam_env_muyu.conf
@@ -17,12 +17,12 @@ rootfs/
 ├── etc/apt/                        # 源配置（no-snapd、Chrome 源、代理探测）
 ├── etc/{dbus-1,udhcpc,muyu}/       # logind 桥授权、udhcpc 脚本、默认桌面/笔 MAC 等
 ├── etc/{hostname,udhcpd.conf}
-├── home/ygf/.config/               # kdedrc / kwinrulesrc / muyu-power.conf / plasma appletsrc
-├── usr/local/bin/                  # 21 个：电源、焦点笔、屏幕键盘、启动器、MiAuth token 等
+├── home/ygf/.config/               # kdedrc / kwinrulesrc / muyu-power.conf / muyu-pen-keys.conf / plasma appletsrc
+├── usr/local/bin/                  # 23 个：电源、焦点笔、笔键映射、屏幕键盘、启动器、MiAuth token 等
 ├── usr/local/sbin/                 # 22 个：桌面会话、睡眠钩子、托盘补丁、systemd 辅助脚本等
 ├── usr/local/share/muyu-audio/     # ALSA 拓扑片段
 ├── usr/local/share/muyu/tray-dnd/  # 托盘拖拽排序 QML 补丁（7 个文件）
-└── usr/share/applications/         # 10 个 muyu-*.desktop
+└── usr/share/applications/         # 11 个 muyu-*.desktop
 ```
 
 ## 安装方法
@@ -51,6 +51,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `muyu-pen-charger-lite.service` | 焦点笔磁吸 Qi 反充管理 |
 | `focus-pen-ble.service` | 焦点笔 BLE L2CAP ATT 压感/侧键桥接 |
 | `muyu-pen-auto-connect.service` | 吸附自动重连/扫描焦点笔（`pen_hall3` 边沿） |
+| `muyu-pen-keys.service` | 焦点笔三个侧键 → 可配置键盘/鼠标动作（uinput 虚拟键盘/鼠标，读 `~/.config/muyu-pen-keys.conf`） |
 | `muyu-kbd-auth.service` | 看门狗：等 `/dev/nanosic_auth` + `/dev/tee0` 后重启 `xiaomi_devauth` |
 | `muyu-ir-spi.service` | 红外 SPI 准备（未验证） |
 | `muyu-hermes-autostart.service` | Hermes Agent 网关自启保活 |
@@ -70,6 +71,8 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `muyu-pen-auto-connect.py` | 吸附边沿触发重连或 BLE 扫描写 MAC，重启 `focus-pen-ble` |
 | `muyu-pen-charger-lite.py` | 磁吸 Qi 反充守护（修复 `pen_soc=255` 误关；写 `/run/muyu-pen-charger.json`） |
 | `muyu-pen-ui.py` `muyu-pen-popup.py` | 托盘电量图标（SNI Passive）+ 顶部吸附充电弹窗（GTK3） |
+| `muyu-pen-keys.py` | 只读监听 `event3` 的 `BTN_STYLUS/2/3`，按配置经 uinput 转发动作（不 grab，绘图软件原始笔键保留；默认 PageUp/PageDown/Esc） |
+| `muyu-pen-keys-settings.py` | 应用菜单「笔键设置」：三个下拉框自定义侧键动作，选择即写 `~/.config/muyu-pen-keys.conf` 并立即生效 |
 | `muyu-tray-order.py` | 托盘顺序持久化服务（`127.0.0.1:38765/order` → `~/.config/muyu-tray-order.json`） |
 | `run-kbd` | 任务栏屏幕键盘图标：KWin `VirtualKeyboard` D-Bus 切换 Maliit 显隐（手动弹出写 600s 宽限） |
 | `start-desktop` | `runuser -u ygf -- /usr/local/sbin/switch-desktop "$DESKTOP"` |
@@ -112,6 +115,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `home/ygf/.config/kdedrc` | `[Module] statusnotifierwatcher=true`（QQ 等 SNI 托盘必需） |
 | `home/ygf/.config/kwinrulesrc` | 焦点笔充电弹窗的顶部无边框规则（`[penpopup]`） |
 | `home/ygf/.config/muyu-power.conf` | `auto_suspend_minutes=5`、`lock_on_suspend=true` |
+| `home/ygf/.config/muyu-pen-keys.conf` | 焦点笔三键映射：`key1=pageup`、`key2=pagedown`、`key3=esc`（上/中/第三键） |
 | `home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc` | 面板布局：`AppletOrder=3;4;5;7;8`（显示桌面最右）、托盘 `shownItems`/`hiddenItems`、thickness 42 |
 | `etc/pam.d/runuser` + `etc/security/pam_env_muyu.conf` | 给 `runuser` 注入 `XDG_SEAT=seat0`/`XDG_VTNR=1`/`XDG_SESSION_TYPE=wayland` 等，让 logind 建立真实 Wayland 会话 |
 | `etc/pam.d/kde` | 走 `common-*`（`common-auth` 须去掉 `pam_unix.so nullok` 禁止空密码） |
@@ -124,7 +128,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `etc/apt/preferences.d/no-snapd` `sources.list.d/google-chrome.sources` `apt/detect-proxy.sh` | 屏蔽 snapd、Chrome 源、代理探测（旧的 `99proxy` 已移除，平板直连国内镜像） |
 | `etc/udhcpc/default.script` `etc/udhcpd.conf` | DHCP 客户端脚本与 `usb0` 服务端配置 |
 | `etc/muyu/default-desktop` `phoc.ini` `wireplumber-alsa-only.conf` | 默认桌面 `kde`、Phosh 配置、WirePlumber 纯 ALSA 配置（焦点笔 MAC 文件 `/etc/muyu/pen_mac` 为设备本地生成，不入库） |
-| `usr/share/applications/muyu-*.desktop` | 10 个启动器：终端/关机/重启/睡眠/键盘/Android/睡眠设置/touch-kbd/phosh/weston |
+| `usr/share/applications/muyu-*.desktop` | 11 个启动器：终端/关机/重启/睡眠/键盘/Android/睡眠设置/笔键设置/touch-kbd/phosh/weston |
 
 ## 未纳入 overlay 的设备端配置
 
@@ -148,6 +152,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 
 ### 焦点笔
 - `focus-pen-ble.service` 常驻，用 `/etc/muyu/pen_mac` 直连；`muyu-pen-auto-connect` 监听 `pen_hall3` 吸附边沿重连或扫描；`muyu-pen-charger-lite` 管 Qi 反充并写状态 JSON；`muyu-pen-ui.py` 显示托盘电池图标并触发顶部弹窗。
+- 三个侧键（BLE `0x4e`/`0x4b`/`0x6e` → `BTN_STYLUS`/`BTN_STYLUS2`/`BTN_STYLUS3`）由 `muyu-pen-keys.service` 监听并按「笔键设置」的配置经 uinput 转发为键盘/鼠标动作（默认 PageUp/PageDown/Esc；可选音量、截图、锁屏、Alt+Tab、鼠标键等 22 种）；笔需悬停在屏幕上方 1～2 cm 时按侧键才上报。
 
 ### 睡眠钩子（`muyu-sleep-hooks.sh`）
 - `pre`：`flock` 互斥，停笔桥，`bluetoothctl power off` 成功后解绑 `888000.serial`（避免 `qca_suspend -110`；超时则交给内核补丁 0044 兜底）；

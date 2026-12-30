@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=笔键设置
+Name[en]=Pen Button Settings
+Comment=自定义焦点笔三个侧键的功能（翻页、返回、音量、截图等）
+Comment[en]=Customize the three Xiaomi Focus Pen side buttons
+Exec=/usr/local/bin/muyu-pen-keys-settings.py
+Icon=input-tablet
+Terminal=false
+Categories=Settings;SystemSettings;
+StartupNotify=true

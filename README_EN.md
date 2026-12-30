@@ -38,7 +38,7 @@
 | GPU | Adreno 735 (Mesa Freedreno) | Smooth KDE Plasma 5.27 Wayland rendering |
 | Touchscreen | Novatek NT36532 (SPI TDDI) | Patch 0042 fixes fragmented contacts (no double characters); 0043 supports s2idle suspend/resume; IRQ ~120/s |
 | Magnetic keyboard & touchpad | Nanosic WN8030 + WN8012 | Patch 0041: multi-subpacket parsing, MiAuth state machine, active init; full keys, multitouch pad, 100-level backlight, lid-close blank, resume reconnect (re-test with keyboard attached) |
-| Focus Pen (P81c) | NT36532 THP + BLE L2CAP ATT | Pressure/side-button bridge (`focus_pen_ble.py`), magnetic Qi reverse charging (fixed `pen_soc=255` false cutoff), auto-reconnect on attach (pen BLE MAC is device-local, not published here), top charging popup + hidden-tray battery icon; pressure values still need real-writing verification |
+| Focus Pen (P81c) | NT36532 THP + BLE L2CAP ATT | Pressure/side-button bridge (`focus_pen_ble.py`, 8191-level pressure verified), magnetic Qi reverse charging (fixed `pen_soc=255` false cutoff), auto-reconnect on attach (pen BLE MAC is device-local, not published here), top charging popup + hidden-tray battery icon; three side buttons customizable via Pen Button Settings (default PageUp / PageDown / Esc, forwarded through uinput; volume/screenshot/lock/mouse buttons etc.) |
 | Wi-Fi / Bluetooth | WCN7850 (`ath12k` + `hci_qca`) | Patch 0044 prevents `qca_suspend` timeout from aborting suspend; `muyu-sleep-hooks.sh` unbinds UART before sleep and rebinds/restarts Bluetooth and pen bridge after resume |
 | Audio speakers | 4× AW88261 + AudioReach | `QUINARY_MI2S_RX`, PipeWire + WirePlumber + UCM2, `muyu-audio-server` |
 | Power management | `pwrkey-daemon.py` + `muyu-power-settings.py` | 60s idle blank (touch/key wakes); after `auto_suspend_minutes` (default 5) enters real `s2idle`, locking first and waiting for real greeter + `LockedHint=yes` + 3s settle; uses `setpriv` (not `runuser`) to avoid creating a new logind session that would drop KWin's DRM master (black screen bug); suspend hooks protect Bluetooth/pen/USB; KDE menu Sleep and `systemctl suspend` also use `s2idle` |
@@ -89,7 +89,7 @@
 │   │   ├── hid-nanosic-wn8030.c      # Fixed keyboard/touchpad driver
 │   │   ├── 0041-HID-nanosic-wn8030-fix-multipacket-miauth-init.patch
 │   │   └── README.md                 # 0041/0042 notes and boot image packaging
-│   ├── rootfs/                       # Device rootfs overlay (real paths, 107 files, SHA256SUMS; device-local `pen_mac` excluded)
+│   ├── rootfs/                       # Device rootfs overlay (real paths, 112 files, SHA256SUMS; device-local `pen_mac` excluded)
 │   ├── system/README.md              # Overlay file list and behavior
 │   ├── images/
 │   │   ├── boot_stable_21.img        # Current boot_b image (#21, includes 0042/0043/0044)

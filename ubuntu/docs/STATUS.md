@@ -243,6 +243,17 @@
 - **修复**：`muyu-power-settings.py` 重写交互层——去掉 `SpinButton`，改成大号 `−` / `+` 按钮（`min-width:56px; min-height:44px; font-size:24px`）+ 快捷档位 `5/10/15/30/60 分钟` / `不睡眠`；数值、提示、保存统一由 `self.minutes` 驱动，每次改动先刷新 UI 再写 `~/.config/muyu-power.conf`，避免显示与配置脱节。
 - **验证**：部署 `/usr/local/bin/muyu-power-settings.py`（sha256 `6951780c…`）后 `uinject.py` 虚拟指针点击 `+` → 12、点「30 分钟」→ 30，`pwrkey-daemon` 日志 `config auto_suspend=1800s` 立即生效；KWin 截图确认界面显示 30、提示与配置一致。备份 `/tmp/muyu-power-settings.py.bak-20261231-002652`。
 
+### 2.25 焦点笔三个侧键映射工具（2026-12-31）
+
+- **现象**：用户反馈焦点笔（Xiaomi Focus Pen）三个按键「按了什么反应都没有」。
+- **定位**：`evtest /dev/input/event3` + `focus-pen-ble` 日志实测：BLE 通知 `0x4e`/`0x4b`/`0x6e` → `pen_ble_state` → 驱动上报 `BTN_STYLUS`/`BTN_STYLUS2`/`BTN_STYLUS3`（上/中/第三键各 10/15/7 次按下全部到达内核），链路本身正常；原因是 KWin 5.27 只把 tablet tool button 事件转给 Krita 等绘图应用，桌面无默认动作；且 NT36532 驱动只在笔悬停（stylus frame）时上报侧键。另发现睡眠后 BLE 桥有时未自动重连（BlueZ 中无笔、`pen_ble_state=0 0 0`），吸附或按笔键唤醒后 `focus-pen-ble` 自动重连即恢复。
+- **实现**：
+  - `/usr/local/bin/muyu-pen-keys.py` + `/etc/systemd/system/muyu-pen-keys.service`（root，enabled）：只读监听 `Novatek NT36532 Stylus`（不 grab，保留绘图软件原始笔键），把三个侧键按 `/home/ygf/.config/muyu-pen-keys.conf` 映射为 uinput 虚拟键盘/鼠标动作（22 种：无操作、PageUp/PageDown/Esc/Home/End/Space/Backspace/Enter、音量±/静音、播放暂停、截图 Print、Meta 启动器、Meta+L 锁屏、Alt+Tab、Alt+←/→、鼠标左/中/右键）；每次按键事件重新读配置，改完立即生效。
+  - `/usr/local/bin/muyu-pen-keys-settings.py` + `/usr/share/applications/muyu-pen-keys-settings.desktop`：应用菜单「设置 → 笔键设置」，GTK3 下拉框（触摸友好，风格同睡眠设置），选择即写配置并提示已保存。
+  - 默认映射：上键 `pageup`、中键 `pagedown`、第三键 `esc`。
+- **验证**：虚拟指针在「笔键设置」里把上键改为「音量 +」→ 配置写入 `key1=volup`；用后端 uinput 发送音量键，`wpctl` 音量 0.40 → 0.45；恢复默认配置后服务 active、uinput 设备 `muyu pen keys kbd/mouse` 正常创建。真实笔按键映射效果待用户确认。
+- **同步**：仓库 rootfs 新增 5 个文件（`usr/local/bin/muyu-pen-keys.py`、`usr/local/bin/muyu-pen-keys-settings.py`、`etc/systemd/system/muyu-pen-keys.service`、`usr/share/applications/muyu-pen-keys-settings.desktop`、`home/ygf/.config/muyu-pen-keys.conf`），`SHA256SUMS` 112 项校验通过。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |

@@ -22,6 +22,7 @@ abfcd455a62e6a6c13b11cb0bbfe699a04f64a03b861a3e2d420362c29689249 *./etc/systemd/
 9a73e3aea96cac19e14e58e2c9b1111fe55a60ae858b20cc74bb35b862747ce7 *./etc/systemd/system/muyu-net.service
 48fc1e825f49a377bb32f71d620c822a7cc57d1d32b8b653cb23353de5d317d6 *./etc/systemd/system/muyu-pen-auto-connect.service
 dd5b43c22ff360df6cf8d5a6d7bdf6615d1f8b4e0cdbce305d56128a5b31c283 *./etc/systemd/system/muyu-pen-charger-lite.service
+b95a755dc47c76466a9314b745638f461571be37f7604ef5c2c5f601c8a52f41 *./etc/systemd/system/muyu-pen-keys.service
 8f0acb2088fb17f560f9e752e0d4f659549817baf60fd9a5137dd9432e51ea96 *./etc/systemd/system/muyu-resume.service
 66eae9e02895ad908456c71b40bc2b673d30600299bedb8c670008304dea2324 *./etc/systemd/system/muyu-timesync.service
 6a18f1ec0ebe2abaeac56d54c81288b91d8a2b3004dddcaa8ad7ea360a0905d0 *./etc/systemd/system/muyu-udhcpd.service
@@ -38,6 +39,7 @@ b67455c70a2559fbb6872949974c79503f9005ec44fd99ea2ca1f8ae47fe4d09 *./etc/udev/rul
 9351656ad2637e0ba068c0259388079e65f74ad998d9ff853882876f476efa52 *./etc/udhcpd.conf
 45ca824a921b187c2c12eda102d9b469b0bdb82e2e786b835f500568ca920d9d *./home/ygf/.config/kdedrc
 3fb9746ef0da3499f69a0d2b4648ab2d05b0ef6ff798ff8e10b0993f231f6074 *./home/ygf/.config/kwinrulesrc
+22d1b9175550c87a06447b35b51972594c7b0178cd6454d7c893077fda5a0850 *./home/ygf/.config/muyu-pen-keys.conf
 5abfe2b42612fe0b0c4028ef6f0c28fe78c150250b8210072387967bd790146e *./home/ygf/.config/muyu-power.conf
 130459abee71a52ab185714d4ce8bdbaad58b827e6bb252b072ca07eda0f72d7 *./home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc
 781644d210daa31d132df10e9080ce4ff70097bbcc271081c873578b8393d0d8 *./sbin/muyu-init
@@ -47,6 +49,8 @@ d52246c6681e074b06f7a54e1ed8d930c57c9df7a7b443eb7b590fc3904fb69f *./usr/local/bi
 063d964130d4438378b89fcd2cdbbc1a72001a9b5de926339a578a1fbdc5e1d9 *./usr/local/bin/muyu-net
 76dc3bfe400801ff3779561f78d328070b72b899110053ddc462bf09dbe14de4 *./usr/local/bin/muyu-pen-auto-connect.py
 27836c0eafb2b0c68613b7bd5b35a79df287184f854c296d0fda286a5e96ecb0 *./usr/local/bin/muyu-pen-charger-lite.py
+5199a82c20bee2f2322cdc24b8d40090de56351f386629720472196b95dfb047 *./usr/local/bin/muyu-pen-keys-settings.py
+dfebea23e37f181650c552eaaa4a45d499d9b614d958eb72a52d7400a0231feb *./usr/local/bin/muyu-pen-keys.py
 0392797208af68dbb5db04905a535ec06994c8a36d0552d82c4bb8fbab079a04 *./usr/local/bin/muyu-pen-popup.py
 bdc439592f3a0f4a09b74caccfed4bad59f7f0c562f3bcbe81fcc439459f1702 *./usr/local/bin/muyu-pen-ui.py
 6951780ccd83b098cb912dbcc10f9f434776ff6c2e7c4e8723d8c7d9d06e50d4 *./usr/local/bin/muyu-power-settings.py
@@ -97,6 +101,7 @@ ebb88a0398cbc7bf5fe51d8f2558f67cd0c442bc01935a109cf5610715a2ddd8 *./usr/local/sh
 bda9f24e369370d530280a2c3a8914a0d67ec8761cf2411560439e5c2b52295d *./usr/local/share/muyu/tray-dnd/main.qml
 7a5193722bfdc2748d7303cc7725aab4fdb9d8741465629fde90793d0ddf8a95 *./usr/share/applications/muyu-android.desktop
 71a5d9d877a832da9a7602ff81c48d08489e4d66829e9b9ecd6901b293df3665 *./usr/share/applications/muyu-keyboard.desktop
+5bf4f59654e160c1998906d356638951a27a3796655720f46f378ddafb4f2284 *./usr/share/applications/muyu-pen-keys-settings.desktop
 8f231ec2a870d7179009a6039e1de71fd20d6843ba6a8f9c97317a47e724ed93 *./usr/share/applications/muyu-phosh.desktop
 76cfc463ec5a35434500e365098c1ed98e8d3482a61189e560629c1c696651a7 *./usr/share/applications/muyu-power-settings.desktop
 c93f4bdae26f49de35dadce240986a0eaf3b2b95b5fd19545b105c16869d11fb *./usr/share/applications/muyu-reboot.desktop
