@@ -141,12 +141,12 @@ class PenTray(dbus.service.Object):
         empty_pix = dbus.Array([], signature="(iiay)", variant_level=1)
         tip = dbus.Struct(
             (dbus.String(""), dbus.Array([], signature="(iiay)"),
-             dbus.String("小米焦点笔"), dbus.String(f"{self._lvl} · {self._st}")),
+             dbus.String("焦点触控笔"), dbus.String(f"{self._lvl} · {self._st}")),
             signature="sa(iiay)ss", variant_level=1)
         return dbus.Dictionary({
             "Category": dbus.String("SystemServices", variant_level=1),
             "Id": dbus.String("muyu-pen", variant_level=1),
-            "Title": dbus.String("小米焦点笔", variant_level=1),
+            "Title": dbus.String("焦点触控笔", variant_level=1),
             "Status": dbus.String("Passive", variant_level=1),
             "WindowId": dbus.Int32(0, variant_level=1),
             "IconName": dbus.String("", variant_level=1),
@@ -219,6 +219,7 @@ class PenUi:
         self.tray = None
         self.last_key = None
         self.prev_attached = None
+        self.prev_charging = False
         self.popup_pending = 0.0
         self.popup_proc = None
         self.registered = False
@@ -249,10 +250,8 @@ class PenUi:
             GLib.timeout_add(600, self.register)
 
     def show_popup(self, soc, charging, done):
-        if charging and done:
+        if done:
             charging = False
-        if not charging and not done:
-            charging = True  # attach edge: charging is about to start
         args = ["/usr/bin/python3", POPUP_BIN,
                 f"--soc={soc}",
                 f"--charging={1 if charging else 0}",
@@ -295,13 +294,19 @@ class PenUi:
                 pass
             self.popup_pending = time.time() + 0.05
 
+        now = time.time()
         if self.prev_attached is not None and attached and not self.prev_attached:
             log("attach edge detected")
-            self.popup_pending = time.time() + 2.5
+            if not charging and not self.popup_pending:
+                self.popup_pending = now + 3.0
+        if charging and not self.prev_charging:
+            log("charging edge detected")
+            if not self.popup_pending:
+                self.popup_pending = now + 2.5
         self.prev_attached = attached
+        self.prev_charging = charging
 
         if self.popup_pending:
-            now = time.time()
             if (0 <= soc <= 100) or now >= self.popup_pending:
                 self.show_popup(soc, charging, done)
                 self.popup_pending = 0.0

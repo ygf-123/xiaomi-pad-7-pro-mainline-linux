@@ -254,6 +254,21 @@
 - **验证**：虚拟指针在「笔键设置」里把上键改为「音量 +」→ 配置写入 `key1=volup`；用后端 uinput 发送音量键，`wpctl` 音量 0.40 → 0.45；恢复默认配置后服务 active、uinput 设备 `muyu pen keys kbd/mouse` 正常创建。真实笔按键映射效果待用户确认。
 - **同步**：仓库 rootfs 新增 5 个文件（`usr/local/bin/muyu-pen-keys.py`、`usr/local/bin/muyu-pen-keys-settings.py`、`etc/systemd/system/muyu-pen-keys.service`、`usr/share/applications/muyu-pen-keys-settings.desktop`、`home/ygf/.config/muyu-pen-keys.conf`），`SHA256SUMS` 112 项校验通过。
 
+### 2.26 焦点笔充电状态误报 + 吸附弹窗丢失修复（2026-12-31）
+
+- **现象**：用户反馈「焦点触控笔的弹窗没了；没有吸附的时候也显示正在充电」。
+- **定位**：
+  - `muyu-pen-charger-lite.py` 在写 `reverse_chg_mode=0` 后立刻回读该 sysfs 属性作为 `charging`，PMIC GLINK 属性读写异步，回读仍是旧值 1 → 状态文件每秒出现一次 `charging=true` 脉冲（`/tmp/muyu-pen-ui.log` 01:21–01:41 反复 `state soc=-1 charging=True` → `soc=86 charging=False`），托盘/弹窗随之误显「正在充电」。
+  - `muyu-pen-ui.py::show_popup()` 在 `charging=False && done=False` 时强制改为 `charging=True`（注释「attach edge: charging is about to start」），导致未充电时弹窗也写「正在充电」。
+  - 弹窗只在 `pen_hall3` 由 1→0（磁吸检测）时触发；实测把笔放到线圈上时硬件会自动拉起 `reverse_chg_mode=1` 并读到 `pen_soc=85→87`（确实在充电），但 `pen_hall3` 仍为 1，daemon 反而每秒写 0 关掉 TX，弹窗也永不触发。
+  - `muyu-pen-ui.py` 此前是手动启动的（`PPID=1`，无 autostart 项），重启后不会自动运行。
+- **修复**：
+  - 重写 `muyu-pen-charger-lite.py` 状态机：写 `reverse_chg_mode` 后本地缓存期望值，不再用回读值判断充电；`charging` 仅当 TX 开启且存在真实笔证据（`pen_hall3==0`、有效 `pen_soc`、`tx_vout>1000` 或 `reverse_chg_state∈{0,1,3,4}`）时为真；不再与硬件自动拉起的 TX 对抗（仅当连续 3 个循环无笔证据才关 TX）；保留满电 15s 断电、自动/强制模式与 `127.0.0.1:18731` 状态接口。
+  - `muyu-pen-ui.py`：新增 `charging` 上升沿触发弹窗（即使 `pen_hall3` 未触发也能弹）；弹窗显示真实充电状态（去掉强制 `charging=True`）；`attached` 上升沿在已充电时不重复弹；等待有效 `pen_soc`（最长 3s）；托盘/弹窗标题统一为「焦点触控笔」。
+  - 新增 `home/ygf/.config/autostart/muyu-pen-ui.desktop`，登录 Plasma 自动启动状态 UI。
+- **验证**：部署后写 `reverse_chg_mode=1` 模拟笔放上线圈：状态 87%→91%→100% 连续上升，UI 日志 `01:47:45 charging edge detected` → `01:47:46 popup soc=87 charging=True`，KWin 截图顶部弹窗显示「焦点触控笔 87% 正在充电」；笔移开后 `charging=false` 稳定无跳变；`muyu-pen-ui.log` 不再出现 `charging=True` 脉冲。
+- **同步**：仓库更新 `muyu-pen-charger-lite.py`、`muyu-pen-ui.py`、`muyu-pen-popup.py`（标题），新增 autostart 文件，rootfs 共 113 个文件。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |

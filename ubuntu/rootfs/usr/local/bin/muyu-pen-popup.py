@@ -102,7 +102,7 @@ class PenPopup(Gtk.Window):
         box.set_margin_end(14)
         card.pack_start(box, True, True, 0)
 
-        title = Gtk.Label(label="小米焦点笔")
+        title = Gtk.Label(label="焦点触控笔")
         title.set_xalign(0)
         title.get_style_context().add_class("title")
         box.pack_start(title, False, False, 0)

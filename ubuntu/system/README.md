@@ -151,7 +151,7 @@ systemctl daemon-reload            # 设备上执行，重载单元
 - 点按重复字符（`8`→`88`）由内核补丁 0042 修复（`STATUS.md` §2.9）。
 
 ### 焦点笔
-- `focus-pen-ble.service` 常驻，用 `/etc/muyu/pen_mac` 直连；`muyu-pen-auto-connect` 监听 `pen_hall3` 吸附边沿重连或扫描；`muyu-pen-charger-lite` 管 Qi 反充并写状态 JSON；`muyu-pen-ui.py` 显示托盘电池图标并触发顶部弹窗。
+- `focus-pen-ble.service` 常驻，用 `/etc/muyu/pen_mac` 直连；`muyu-pen-auto-connect` 监听 `pen_hall3` 吸附边沿重连或扫描；`muyu-pen-charger-lite` 管 Qi 反充并写状态 JSON（本地缓存 `reverse_chg_mode`，只在有真实笔证据时报告 `charging`，不与硬件自动 TX 对抗，见 `STATUS.md` §2.26）；`muyu-pen-ui.py`（`~/.config/autostart/muyu-pen-ui.desktop` 自启）显示托盘电池图标，在 `pen_hall3` 吸附或 `charging` 上升沿触发顶部弹窗（显示真实电量与充电状态）。
 - 三个侧键（BLE `0x4e`/`0x4b`/`0x6e` → `BTN_STYLUS`/`BTN_STYLUS2`/`BTN_STYLUS3`）由 `muyu-pen-keys.service` 监听并按「笔键设置」的配置经 uinput 转发为键盘/鼠标动作（默认 PageUp/PageDown/Esc；可选音量、截图、锁屏、Alt+Tab、鼠标键等 22 种）；笔需悬停在屏幕上方 1～2 cm 时按侧键才上报。
 
 ### 睡眠钩子（`muyu-sleep-hooks.sh`）
