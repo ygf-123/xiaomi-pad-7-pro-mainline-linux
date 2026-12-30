@@ -1,3 +1,6 @@
+# 屏蔽 snapd / snap-confine / squashfuse（Ubuntu 24.04 不跑 snap）
+# 参考 code002-2/ubuntu-sheng scripts/in-chroot/15-nosnap.sh：
+# Ubuntu 的 Release 通常没有 Archive 字段，用 version 通配比 release 匹配更稳妥。
 Package: snapd snap-confine squashfuse
-Pin: release *
+Pin: version *
 Pin-Priority: -1
