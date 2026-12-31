@@ -282,7 +282,14 @@
 - **中文输入（fcitx5）**：之前会话为了保住 Maliit 屏幕键盘，在 `start-plasma` 里 unset 了 `QT_IM_MODULE/GTK_IM_MODULE/XMODIFIERS`，应用不挂输入法，物理键盘无法输中文；fcitx5 虽装好且有 autostart 项但从未运行。本次改为：`start-plasma` 导出 fcitx IM 变量（KWin/锁屏仍剥离），会话内拉起 `fcitx5`，新增 `~/.config/environment.d/10-fcitx-im.conf` + `~/.config/autostart/muyu-fcitx5.desktop`；fcitx5 profile 默认输入法设为 `pinyin`（原 `DefaultIM=keyboard-us`），`config` 开 `PreeditEnabledByDefault=True`（内联预编辑），`ShareInputState=All`。实测 kate 中注入 `nihao` 出候选词窗口（1.你好…），空格上屏「你好」；托盘出现 fcitx5 键盘图标（输入法状态）。**代价**：QT/GTK 应用改用 fcitx 输入上下文后不再绑定 Wayland text-input，Maliit 屏幕键盘无法向这些应用提交文本（屏幕键盘还会弹出但打不进字）。
 - **触控板点按**：`kwinrc` 增加 `[Libinput][Devices][Xiaomi Touchpad] TapToClick/TapAndDrag/TapDragDrag=true`（Plasma Wayland 由 KWin 管输入设备，kwinrc 是正确位置；KWin 在设备 add 时读取，重绑一次生效）。
 - **托盘图标重叠**：笔电量图标（SNI `org.kde.muyu.PenTray`）与另一图标叠画，为多次杀进程后 plasmashell 托盘模型残留；重启 plasmashell 后恢复（未复现则无需处理，复现可重启面板）。
-- **USB Type-C 主机模式**：`/sys/class/typec/port0` data_role 固定 device、`/sys/bus/usb` 为空 → 设备树 `usb@a600000` 写死 `dr_mode="peripheral"`，dwc3 只注册了 UDC（gadget），主机栈从未初始化。修复：从 `boot_stable_21.img` payload 提取 DTB（Image 后 + payload 末尾两份），`dtc` 反编译改 `dr_mode="otg"` + `usb-role-switch` + `role-switch-default-mode="peripheral"` 后重编译，两处 DTB 原位替换，用 `ubuntu/tools/make_bootimg.py` 重打包为 `ubuntu/images/boot_host1.img`（sha256 `b277801b3036cbbc343f28dfa75f62abcf77eca632b5156646eddc82224a19ea`）。刷入后预期出现 `/sys/class/usb_role_switch/`，可手动/由 typec 栈切 host；**尚未刷写验证**（需重启平板）。
+- **USB Type-C 主机模式**：`/sys/class/typec/port0` data_role 固定 device、`/sys/bus/usb` 为空 → 设备树 `usb@a600000` 写死 `dr_mode="peripheral"`，dwc3 只注册了 UDC（gadget），主机栈从未初始化。修复：从 `boot_stable_21.img` payload 提取 DTB（Image 后 + payload 末尾两份），`dtc` 反编译改 `dr_mode="otg"` + `usb-role-switch` + `role-switch-default-mode="peripheral"` 后重编译，两处 DTB 原位替换，用 `ubuntu/tools/make_bootimg.py` 重打包为 `ubuntu/images/boot_host1.img`（sha256 `b277801b3036cbbc343f28dfa75f62abcf77eca632b5156646eddc82224a19ea`）。刷入后预期出现 `/sys/class/usb_role_switch/`，可手动/由 typec 栈切 host；**实际刷入 boot_b 后设备启动循环回退安卓，见 §2.29，该镜像已从仓库移除**。
+
+### 2.29 boot_host1.img 刷入事故与恢复（2026-12-31）
+
+- **现象**：`dd` 刷入 `boot_host1.img` 到 boot_b（sde39）并重启后，设备启动循环数次后自动回退到 Slot A HyperOS（疑似 bootloader/ab 层的启动失败兜底）。
+- **恢复**：用户进 fastboot（关机 → 按住音量减 → 插 USB），`fastboot flash boot_b boot_stable_21.img` + `set_active b` + `reboot`；恢复后回读校验 boot_b 前 62205952 字节 sha256 与 `boot_stable_21.img` 一致（`99e0446b…`），Ubuntu 正常启动，全部服务（pen-charger-lite / kbd-watchdog / kbd-auth / focus-pen-ble / fcitx5）正常拉起。
+- **事故原因（推断）**：DTB 原位替换虽保持大小一致，但 `dr_mode="otg"` + `usb-role-switch` 使启动早期 dwc3 行为改变（或 bootloader 校验/兼容性问题），导致内核无法启动。教训：**不要直接把改过 DTB 的 boot 镜像刷进分区**，先 `fastboot boot <img>` 内存引导验证（不落盘，失败重启即回原镜像），确认能进系统后再考虑刷写。
+- **仓库处理**：`boot_host1.img` 已从仓库移除（本地保留 `tmp/boot_host1.img.BOOTLOOP-DO-NOT-FLASH` 供分析），`.gitignore` 收回例外；USB 主机方案后续用 `fastboot boot` 验证后再定。
 
 ## 3. 当前尚未完成 / 已知问题
 
