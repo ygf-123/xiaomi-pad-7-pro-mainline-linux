@@ -1,0 +1,12 @@
+[Unit]
+Description=Xiaomi magnetic keyboard WN8030 hang watchdog
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/muyu-kbd-watchdog.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

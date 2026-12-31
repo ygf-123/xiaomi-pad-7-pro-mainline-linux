@@ -19,6 +19,7 @@ db6c0eedf49b3eb468db6ac8b45b49dc7ae5399659594e9c68208ccae8804fac *./etc/systemd/
 abfcd455a62e6a6c13b11cb0bbfe699a04f64a03b861a3e2d420362c29689249 *./etc/systemd/system/muyu-hermes-autostart.service
 2e2c25dc01d6e9689ca684dd9624de1cd2e54070b6af67714ca29254a52252ee *./etc/systemd/system/muyu-ir-spi.service
 52f2e9d033b0f7747853537d6ca88408bc83bfa498bfb4d5292c8177d16632ed *./etc/systemd/system/muyu-kbd-auth.service
+1921b9c3d30b7483c999e7445d358217a6485e9869e009bbe08d187129a1689d *./etc/systemd/system/muyu-kbd-watchdog.service
 9a73e3aea96cac19e14e58e2c9b1111fe55a60ae858b20cc74bb35b862747ce7 *./etc/systemd/system/muyu-net.service
 48fc1e825f49a377bb32f71d620c822a7cc57d1d32b8b653cb23353de5d317d6 *./etc/systemd/system/muyu-pen-auto-connect.service
 dd5b43c22ff360df6cf8d5a6d7bdf6615d1f8b4e0cdbce305d56128a5b31c283 *./etc/systemd/system/muyu-pen-charger-lite.service
@@ -47,6 +48,7 @@ b67455c70a2559fbb6872949974c79503f9005ec44fd99ea2ca1f8ae47fe4d09 *./etc/udev/rul
 e9720b69ecb45be561b6c07013b09e99c791632799eb29f889e0c1ee801571d7 *./usr/local/bin/boot-android
 d52246c6681e074b06f7a54e1ed8d930c57c9df7a7b443eb7b590fc3904fb69f *./usr/local/bin/focus_pen_ble.py
 02f10b29af778afdbe4d45f931d0c4dcf5be83a281a94745ad7b0527194a2a1a *./usr/local/bin/muyu-ir
+4c3b77797ff4a05f91e4f537c3828c1e576dd9befd131fdd66506a2a40fa100c *./usr/local/bin/muyu-kbd-watchdog.sh
 063d964130d4438378b89fcd2cdbbc1a72001a9b5de926339a578a1fbdc5e1d9 *./usr/local/bin/muyu-net
 76dc3bfe400801ff3779561f78d328070b72b899110053ddc462bf09dbe14de4 *./usr/local/bin/muyu-pen-auto-connect.py
 10e395f824b6a82c2cf9ad41e7f3a11f9655192dd58c5585d5a3b5aa5aa39f7b *./usr/local/bin/muyu-pen-charger-lite.py

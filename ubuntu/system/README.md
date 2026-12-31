@@ -18,7 +18,7 @@ rootfs/
 ├── etc/{dbus-1,udhcpc,muyu}/       # logind 桥授权、udhcpc 脚本、默认桌面/笔 MAC 等
 ├── etc/{hostname,udhcpd.conf}
 ├── home/ygf/.config/               # kdedrc / kwinrulesrc / muyu-power.conf / muyu-pen-keys.conf / plasma appletsrc
-├── usr/local/bin/                  # 23 个：电源、焦点笔、笔键映射、屏幕键盘、启动器、MiAuth token 等
+├── usr/local/bin/                  # 24 个：电源、焦点笔、笔键映射、屏幕键盘、启动器、MiAuth token、键盘看门狗等
 ├── usr/local/sbin/                 # 22 个：桌面会话、睡眠钩子、托盘补丁、systemd 辅助脚本等
 ├── usr/local/share/muyu-audio/     # ALSA 拓扑片段
 ├── usr/local/share/muyu/tray-dnd/  # 托盘拖拽排序 QML 补丁（7 个文件）
@@ -52,7 +52,8 @@ systemctl daemon-reload            # 设备上执行，重载单元
 | `focus-pen-ble.service` | 焦点笔 BLE L2CAP ATT 压感/侧键桥接 |
 | `muyu-pen-auto-connect.service` | 吸附自动重连/扫描焦点笔（`pen_hall3` 边沿） |
 | `muyu-pen-keys.service` | 焦点笔三个侧键 → 可配置键盘/鼠标动作（uinput 虚拟键盘/鼠标，读 `~/.config/muyu-pen-keys.conf`） |
-| `muyu-kbd-auth.service` | 看门狗：等 `/dev/nanosic_auth` + `/dev/tee0` 后重启 `xiaomi_devauth` |
+| `muyu-kbd-auth.service` | MiAuth 守护：等 `/dev/nanosic_auth` + `/dev/tee0` 后重启 `xiaomi_devauth` |
+| `muyu-kbd-watchdog.service` | 磁吸键盘挂死看门狗：WN8030 固件挂死（吸上键盘不出 HID）时自动 unbind/bind i2c 驱动重建芯片（复位 + 重载固件），并重启 `muyu-kbd-auth` 换绑新设备节点（见 `STATUS.md` §2.27） |
 | `muyu-ir-spi.service` | 红外 SPI 准备（未验证） |
 | `muyu-hermes-autostart.service` | Hermes Agent 网关自启保活 |
 | `muyu-vkbd-guard.service` | 物理键盘存在时抑制 Maliit 自动弹出（`User=ygf`，`Restart=always`） |

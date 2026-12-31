@@ -269,6 +269,14 @@
 - **验证**：部署后写 `reverse_chg_mode=1` 模拟笔放上线圈：状态 87%→91%→100% 连续上升，UI 日志 `01:47:45 charging edge detected` → `01:47:46 popup soc=87 charging=True`，KWin 截图顶部弹窗显示「焦点触控笔 87% 正在充电」；笔移开后 `charging=false` 稳定无跳变；`muyu-pen-ui.log` 不再出现 `charging=True` 脉冲。
 - **同步**：仓库更新 `muyu-pen-charger-lite.py`、`muyu-pen-ui.py`、`muyu-pen-popup.py`（标题），新增 autostart 文件，rootfs 共 113 个文件。
 
+### 2.27 磁吸键盘挂死看门狗（2026-12-31）
+
+- **现象**：用户反馈「吸上键盘又失灵了」。检查发现 `/proc/bus/input/devices` 中完全没有 `Xiaomi Keyboard`/`Xiaomi Touchpad`，`nanosic_wn8030` 驱动虽绑定（i2c `1-004c`）但最后一次 `kb status st=0x00`（视为未吸附），芯片固件挂死、不再上报吸附状态，重新吸附也不出 HID 设备。
+- **定位**：WN8030 MCU 在挂起/唤醒或吸附状态切换后偶发固件挂死；驱动 `resume` 的快速复位不足以恢复，必须走完整 probe（复位 GPIO + 重载 `MCU_Upgrade.bin` RAM 固件 + 初始化序列）才行。实测 `unbind`/`bind` i2c 驱动即可完整重建：重绑后立即上报 `kb status st=0x23`（吸附）并注册键盘/触摸板。
+- **修复**：新增 `muyu-kbd-watchdog.service`（root，enabled）+ `/usr/local/bin/muyu-kbd-watchdog.sh`：每 30s 检查 `Xiaomi Keyboard` HID 是否存在；缺失时按状态决定重绑（芯片报吸附但无 HID → 60s 内快速重绑；芯片报未吸附或无消息 → 冷却 600s 后重绑，防止键盘真取下时反复复位）；每次重绑后 `systemctl try-restart muyu-kbd-auth`（devauth 持有的是被删除的旧 `/dev/nanosic_auth` 句柄，必须重启换新）。
+- **验证**：手动 unbind 模拟故障 → 看门狗约 70s 内自动重绑，`kb status st=0x23`、键盘/触摸板 HID 恢复、devauth 已换绑新设备节点（11:09:43 rebinding → 11:09:52 recovered）。
+- **同步**：仓库新增 `usr/local/bin/muyu-kbd-watchdog.sh`、`etc/systemd/system/muyu-kbd-watchdog.service`，rootfs 共 115 个文件。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
