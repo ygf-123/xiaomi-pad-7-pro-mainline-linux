@@ -1,0 +1,14 @@
+[Unit]
+Description=Muyu keyboard touchpad gesture mapper (EVIOCGRAB + uinput)
+After=systemd-udev-settle.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/muyu-touchpad.py
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

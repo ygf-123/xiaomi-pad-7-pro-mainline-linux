@@ -1,0 +1,5 @@
+# Xiaomi Pad 7 Pro is a single-seat device.  systemd-logind assigns ID_SEAT=seat0
+# only while a session is active; a udev trigger can wipe that property and leave
+# KWin's libinput backend with zero devices.  Pin it here so input never vanishes.
+SUBSYSTEM=="input", ENV{ID_SEAT}=="", ENV{ID_SEAT}="seat0"
+SUBSYSTEM=="input", KERNEL=="event*", TAG+="seat"

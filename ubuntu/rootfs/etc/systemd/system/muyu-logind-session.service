@@ -1,0 +1,13 @@
+[Unit]
+Description=Hold active logind seat0 session for KDE Plasma
+After=systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/muyu-logind-session.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -34,9 +34,20 @@ export GTK_IM_MODULE=fcitx
 export XMODIFIERS=@im=fcitx
 export SDL_IM_MODULE=fcitx
 if [ -d /run/systemd/system ]; then
-    # Real systemd-logind owns seat0 and DRM master; keep the session ID created by pam_systemd.
+    # Real systemd-logind owns seat0 and DRM master; KWin needs an ACTIVE
+    # session on seat0 to TakeDevice()/open DRM.  muyu-logind-session.service
+    # maintains one and publishes its ID in /run/muyu-active-session.
     unset LIBSEAT_BACKEND SEATD_SOCK
-    export XDG_SESSION_ID="${XDG_SESSION_ID:-c1}"
+    if [ -s /run/muyu-active-session ]; then
+        export XDG_SESSION_ID="$(cat /run/muyu-active-session)"
+    else
+        systemctl start muyu-logind-session.service >/dev/null 2>&1 || true
+        for i in $(seq 1 20); do
+            [ -s /run/muyu-active-session ] && break
+            sleep 0.25
+        done
+        export XDG_SESSION_ID="$(cat /run/muyu-active-session 2>/dev/null || echo c1)"
+    fi
     export XDG_SEAT=seat0
     export XDG_VTNR=1
 else
@@ -312,13 +323,10 @@ PYEOF
 ) &
 
 # Polkit authentication agent for privileged desktop actions (mounting removable
-# media, power settings, etc.). Plasma's normal autostart does not run here since
-# start-plasma launches KWin directly; launched inside the session cgroup so polkit
-# sees caller/subject as the same user.
-if ! pgrep -f '^/usr/lib/aarch64-linux-gnu/libexec/polkit-kde-authentication-agent-1' >/dev/null 2>&1; then
-    setsid /usr/lib/aarch64-linux-gnu/libexec/polkit-kde-authentication-agent-1 \
-        </dev/null >/tmp/polkit-kde-agent.log 2>&1 &
-fi
+# media, power settings, etc.). It must live inside the active logind session
+# cgroup, otherwise polkit rejects registration with "User of caller and user of
+# subject differs".
+/usr/local/sbin/muyu-start-polkit-agent.sh
 
 # Hermes gateway auto-start + keepalive without systemd.
 if ! pgrep -f "^/bin/bash /usr/local/sbin/muyu-hermes-autostart.sh$" >/dev/null 2>&1; then

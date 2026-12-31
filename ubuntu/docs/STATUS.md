@@ -320,6 +320,36 @@
 - **U 盘目录黑底黑字看不清**：`~/.config/kdeglobals` 里的 `[Colors:*]` 是残缺的深色青蓝配色（`[Colors:View]` 为空），而 `ColorScheme=BreezeLight`，导致 Dolphin 内容区用深色背景配默认深色文字。用 `/usr/share/color-schemes/BreezeLight.colors` 恢复完整的 `[Colors:*]`/`[ColorEffects:*]` 段（备份 `kdeglobals.bak-dark-20261231`），并把修复后的 `kdeglobals` 纳入 rootfs。
 - **验证**：截图确认 Dolphin 无错误提示、侧栏「存储设备」清空且只留「可移动设备 ygf」、U 盘内容浅底深字清晰可读（7 个文件夹、19 个文件）。
 
+### 2.33 主文件夹指向 /root 的持久化书签修复（2026-12-31）
+
+- **现象**：Dolphin 侧栏「主文件夹 / 桌面」点击后进不去 `/root`，用户担心桌面、下载与已装软件都在 root 下。
+- **根因**：会话、`plasmashell`、`dolphin` 实际都是 `ygf`（`HOME=/home/ygf`），桌面图标在 `/home/ygf/Desktop`（含 QQ）、下载在 `/home/ygf/Downloads`、微信/QQ/Chrome 装在 `/opt/{wechat,QQ,google}`，均未丢失。但早期在 root 环境下运行 KDE 生成的 `/root/.local/share/user-places.xbel` 覆盖了 `ygf` 的同名文件（两者 mtime 与大小完全一致：`2026-12-27 05:22:20.459085613 +0800`、2785 字节），把系统书签 `Home`/`Desktop` 写成了 `file:///root` 与 `file:///root/Desktop`。
+- **修复**：
+  1. 备份 `/home/ygf/.local/share/user-places.xbel` 为 `.bak-root-20261231`，仅把两处系统书签改为 `file:///home/ygf` 与 `file:///home/ygf/Desktop`（同步修正 `.bak`）。
+  2. 新增 `/home/ygf/.config/user-dirs.dirs` 明确 XDG 目录指向 `$HOME/...`，防止后续再漂移。
+  3. 两个文件纳入 `ubuntu/rootfs/home/ygf/`，避免重刷后回退；以带 `LANG=zh_CN.UTF-8` 的干净 ygf 环境重启 Dolphin。
+- **验证**：`xdg-user-dir DESKTOP/DOWNLOAD/DOCUMENTS` 分别返回 `/home/ygf/Desktop`、`/home/ygf/Downloads`、`/home/ygf/Documents`；截图确认「主文件夹」显示 Desktop、Downloads、finance-kb、Pictures、work 等，中文界面正常。
+
+### 2.34 物理键盘触控板自定义手势与设置界面（2026-12-31）
+
+- **硬件事实**：`Xiaomi Touchpad`（`0018:15D9:00A1`，WN8030 HID 报告 ID 0x19）支持 8 个 MT slot（报告内 4 指集合，92×54 mm），但只上报一个 `BTN_LEFT`，libinput 报 `kernel bug: missing right button, assuming it is a clickpad`，KWin 原生配置无法做多指点击/自定义手势。
+- **实现**：新增 `usr/local/bin/muyu-touchpad.py`，用 `EVIOCGRAB` 独占 `/dev/input/eventN("Xiaomi Touchpad")`（无需 udev 规则，进程退出即自动把设备还给 KWin），自己解析 MT 帧并通过 `/dev/uinput` 输出虚拟鼠标 + 键盘。支持单指轻点/双击/长按、2/3/4 指轻点、物理按下 clickfinger（1 左/2 右/3 中）、单指指针移动与按压拖拽、双指滚动或按方向动作、3/4 指上下左右滑动；可绑定鼠标左/右/中键、双击、快捷键与组合键。配置 `/home/ygf/.config/muyu-touchpad.conf` 每次手势与每 2 秒重读，即时生效。
+- **默认映射**：单指轻点=左键、双指轻点=右键、三指轻点=中键、单指长按=右键、物理按压=跟手指数、双指滑动=滚动（自然滚动）、三指上/下/左/右=应用启动器/切换窗口/后退/前进。单指双击默认「无操作」以保证单击零延迟；启用双击后单击会延迟约 260 ms 区分双击。指针速度见 §2.35（线性无加速，默认 `0.28`）。
+- **设置界面**：新增 `usr/local/bin/muyu-touchpad-settings.py`（GTK3，点击/滑动/灵敏度三页，触屏友好）与 `usr/share/applications/muyu-touchpad-settings.desktop`（应用菜单「触控板设置」）、`home/ygf/Desktop/触控板设置.desktop`；提供指针速度、滚动速度、轻点容差、滑动距离、双击间隔、长按时间、自然滚动与「恢复默认」。
+- **服务与联动**：`etc/systemd/system/muyu-touchpad.service`（enable + Restart=always）；`muyu-kbd-watchdog.sh` rebind 后 `try-restart muyu-touchpad.service`；守护进程同时自动感知 event 设备变化。
+- **验证**：10 项合成 evdev 帧单元测试全部通过（单/双/三指轻点、单指移动、双指滚动、三指上滑、双指物理按压、方向解析）；服务 active 且成功 grab `event6`，`libinput` 识别虚拟鼠标为 pointer；配置热重载日志确认；三页设置界面与桌面快捷方式截图确认。真实手指手感待用户实机复核。
+
+### 2.35 指针手感线性化 + 活跃 logind 会话修复（2026-12-31）
+
+- **手感根因**：实测 libinput 1.25 的 `adaptive` 曲线（12 ms 事件间隔）对小位移为 1.0×，≥16 px/事件时放大到 2.0×，导致慢移发黏、快移甩飞；再加上原先每帧 ±80 count 截断，指针忽快忽慢。libinput 1.25 还不支持 `LIBINPUT_ACCEL_PROFILE` udev 属性。
+- **线性化**：1) 通过 KWin DBus 把虚拟鼠标 `/org/kde/KWin/InputDevice/eventN` 的 `pointerAccelerationProfileFlat` 设为 `true`（muyu-touchpad.py 启动时重试、每 20 s 复查，KWin 重启后自动恢复）；2) 按物理尺寸标定：触控板 3047u/33u/mm × 2031u/37u/mm = 92.3×54.9 mm，屏幕 1333×890 逻辑像素 / 约 236.6×157.9 mm = 5.635 px/mm；1:1 映射对应 `0.1708 px/unit`，默认取 `pointer_speed=0.28`（约 1.64× 物理，整块触控板滑过约 64% 屏宽），Y 轴 `×0.9` 修正 33/37 分辨率比；单帧上限放宽到 ±160。设置页滑块改为 0.10–2.00、步长 0.02，标签注明「线性，无加速」。
+- **会话/输入稳定性（事故修复）**：调试期间 `udevadm trigger --action=change` 抹掉了 logind 的 `ID_SEAT=seat0` 与活跃会话，KWin 丢失全部输入设备（`devicesSysNames` 为空）且无法打开 DRM。新增：
+  - `etc/udev/rules.d/72-muyu-seat0.rules`：固定 `ID_SEAT=seat0` 并给 `event*` 加 `seat` 标签（单席位平板）。
+  - `usr/local/sbin/muyu-logind-session.py` + `etc/systemd/system/muyu-logind-session.service`：派生 ygf 领导进程并持有 `CreateSession` fifo，维持 seat0 上一个 `State=active` 的 wayland 会话（`/run/muyu-active-session` 保存会话 ID）。
+  - `usr/local/sbin/start-plasma`：优先采用 `/run/muyu-active-session` 作为 `XDG_SESSION_ID`，保证 KWin 能 `TakeDevice()`。
+  - `usr/local/sbin/muyu-start-polkit-agent.sh`：把 polkit 认证代理放进活跃会话 cgroup，避免 `User of caller and user of subject differs` 导致 UDisks2 授权失败。
+- **验证**：`pointerAccelerationProfileFlat=b true`、`pointerAccelerationProfileAdaptive=b false`；`devicesSysNames` 恢复 12 个设备；`State=active` 会话与 polkit 认证代理注册成功；指针速度 0.28、10 项手势单元测试全通过；桌面、设置界面与图标截图确认。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -336,6 +366,7 @@
 | 首次开机时间/时钟 | ✅ 已修复 | `/usr/local/bin/muyu-timesync`（挂入 `muyu-init`）开机先从 `/var/lib/muyu-time` 恢复时间戳再用 HTTP Date 校准，多次内核重启后北京时间正确，Chrome 证书报错/`q.qq.com` 白屏随之恢复 |
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
 | USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
+| 物理键盘触控板手势 | ✅ 已完成（待实机手感复核） | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；桌面「触控板设置」与系统设置菜单均可打开，见 §2.34 |
 
 ## 4. 安全与边界（给接手者的红线）
 

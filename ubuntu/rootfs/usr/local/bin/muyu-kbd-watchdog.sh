@@ -37,6 +37,7 @@ rebind() {
 	echo "$last_rebind" > "$STATE"
 	sleep 8
 	systemctl try-restart muyu-kbd-auth.service 2>/dev/null
+	systemctl try-restart muyu-touchpad.service 2>/dev/null
 	if kbd_present; then
 		log "keyboard recovered, HID present"
 	else

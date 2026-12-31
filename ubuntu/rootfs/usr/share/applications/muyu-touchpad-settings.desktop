@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=触控板设置
+Name[en]=Touchpad Settings
+Comment=自定义触控板单击、双击、多指点击与滑动手势
+Comment[en]=Customize touchpad taps, clicks and multi-finger gestures
+Exec=/usr/local/bin/muyu-touchpad-settings.py
+Icon=preferences-desktop-mouse
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true

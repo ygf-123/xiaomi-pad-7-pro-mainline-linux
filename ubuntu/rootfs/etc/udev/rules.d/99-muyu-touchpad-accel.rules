@@ -1,0 +1,4 @@
+# Disable libinput adaptive acceleration on the muyu touchpad virtual mouse.
+# The gesture mapper already emits calibrated linear REL_X/REL_Y motion;
+# adaptive acceleration makes slow moves sticky and fast moves fling.
+SUBSYSTEM=="input", ATTRS{name}=="muyu touchpad virtual mouse", ENV{LIBINPUT_ACCEL_PROFILE}="flat"

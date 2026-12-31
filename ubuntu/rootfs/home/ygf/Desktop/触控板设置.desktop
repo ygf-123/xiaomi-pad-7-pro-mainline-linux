@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=触控板设置
+Exec=/usr/local/bin/muyu-touchpad-settings.py
+Icon=preferences-desktop-mouse
+Terminal=false
+Path=/home/ygf
