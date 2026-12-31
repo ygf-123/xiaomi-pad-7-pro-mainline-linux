@@ -1,0 +1,3 @@
+# Hide internal UFS partitions from Dolphin "Storage Devices" (they are Android
+# system partitions, not removable media); USB drives (ID_BUS=usb) stay visible.
+SUBSYSTEM=="block", ENV{ID_PATH}=="platform-1d84000.ufshc*", ENV{UDISKS_IGNORE}="1"

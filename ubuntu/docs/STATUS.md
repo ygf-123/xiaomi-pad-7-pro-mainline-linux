@@ -313,6 +313,13 @@
   2. `start-plasma` 增加 `polkit-kde-authentication-agent-1` 拉起块（在会话 cgroup 内运行，polkit 才认为 caller 与 subject 同用户；注意进程名被截断为 15 字符，检测需用 `pgrep -f` 完整路径）。
 - **验证**：`pkcheck --action-id org.freedesktop.udisks2.filesystem-mount --process $(pgrep -x dolphin)` 返回 0；以 ygf 执行 `udisksctl mount -b /dev/sdg1` 成功挂载 `/media/ygf/ygf`（exfat，uid/gid=1000）；重启 Dolphin 并打开 U 盘目录截图确认 7 个文件夹、19 个文件正常显示，无报错。认证代理日志为 `Listener online` / `Authentication agent result: true`。
 
+### 2.32 Dolphin 显示修复（提示、存储设备列表、黑底黑字，2026-12-31）
+
+- **「无法进入文件夹 /root」**：手工以 `setpriv` 重启 Dolphin 时沿用了 root 的 `LOGNAME=root`、`PWD=/root`，KDE「主文件夹」据此解析成 `/root`（ygf 无权访问）。用 `env -i` 重建干净会话环境（`HOME=USER=LOGNAME=ygf`、`PWD=/home/ygf`、`XDG_SESSION_ID=c3` 等）后消失；`start-plasma` 本身已导出正确的 `LOGNAME=ygf`，正常桌面启动不受影响。
+- **侧栏「存储设备」列出十几个未知分区**（`persist`/`rescue`/`modem_a`/`dsp`/`LOGS`/`metadata` 等）：都是内部 UFS（`/dev/sda`–`sdf`，`ID_PATH=platform-1d84000.ufshc*`）上的 Android 系统分区。新增 `etc/udev/rules.d/99-muyu-hide-internal-ufs.rules` 给这些块设备设 `UDISKS_IGNORE=1`，只隐藏展示，不影响挂载；USB 设备（`ID_BUS=usb`）仍正常显示。
+- **U 盘目录黑底黑字看不清**：`~/.config/kdeglobals` 里的 `[Colors:*]` 是残缺的深色青蓝配色（`[Colors:View]` 为空），而 `ColorScheme=BreezeLight`，导致 Dolphin 内容区用深色背景配默认深色文字。用 `/usr/share/color-schemes/BreezeLight.colors` 恢复完整的 `[Colors:*]`/`[ColorEffects:*]` 段（备份 `kdeglobals.bak-dark-20261231`），并把修复后的 `kdeglobals` 纳入 rootfs。
+- **验证**：截图确认 Dolphin 无错误提示、侧栏「存储设备」清空且只留「可移动设备 ygf」、U 盘内容浅底深字清晰可读（7 个文件夹、19 个文件）。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
