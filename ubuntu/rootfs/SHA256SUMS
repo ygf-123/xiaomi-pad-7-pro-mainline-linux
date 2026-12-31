@@ -56,7 +56,7 @@ a3493b6bb36b53e771c4516e1fd9cb5264dfa8d53f79ecf931bdc60916315732 *./home/ygf/.co
 22d1b9175550c87a06447b35b51972594c7b0178cd6454d7c893077fda5a0850 *./home/ygf/.config/muyu-pen-keys.conf
 5abfe2b42612fe0b0c4028ef6f0c28fe78c150250b8210072387967bd790146e *./home/ygf/.config/muyu-power.conf
 4786aadc9a0394e139ba053b91eb85d645edea3a3e367367c53d9a015bb39c49 *./home/ygf/.config/muyu-touchpad.conf
-130459abee71a52ab185714d4ce8bdbaad58b827e6bb252b072ca07eda0f72d7 *./home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc
+5a27e35df6b6317806e3ae221e9df552b56ccb5c1656792e2ce3e98f1d62a456 *./home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc
 f273dcda98befaa825c19ac2ddf8ac5e299d4025d1b3b1c39b3d2a4ff1f3d9fd *./home/ygf/.config/plasmarc
 ac1eb1d0a51be2644c0afffee7263424476a44592f9af34a55ac4e29dc7edb66 *./home/ygf/.config/user-dirs.dirs
 42ccb8d04c8f0897523ae5ad5c145f78ba1774104ded718c398e99d529837e35 *./home/ygf/.local/share/user-places.xbel
@@ -107,13 +107,14 @@ b420e8958f0f5ad11b5b849a0b85dfc3d15a259d620c6e3cf82ddce8c8cd08d0 *./usr/local/sb
 34da62f5f09a8a2cdb54a5028c8a0402ba2c3bd140543a740d8583681b06ad28 *./usr/local/sbin/muyu-power-action.sh
 1141cde6dcc37779493ea3d0c0e2742802a8f89e291b6d9718a25d93291fe860 *./usr/local/sbin/muyu-sleep-hooks.sh
 89610da18a3e1d0d09dca7c28c2cd1467071ac6ba4b0e9f656bc041553a46eda *./usr/local/sbin/muyu-start-polkit-agent.sh
+014d0873be07b81105c6ea3594e701201338b28bc1ed6958abcbbf643615a730 *./usr/local/sbin/muyu-tray-battery-pct.py
 af6d39495e8f6f2f36186c425b388bd678eef81be9b46543378c78637d4d9bd0 *./usr/local/sbin/muyu-tray-dnd.sh
 dec5fa1cd31e66d4e882081eb4b87d6d926b723c9658a58073e6f75a27f13ded *./usr/local/sbin/muyu-vkbd-guard.py
 efd4784f5dafd1959111d7eaca361f3ce94bc66885eaa84b94b49b5bacf953ca *./usr/local/sbin/muyu-wifi-watchdog.py
 0c6f6046ab5968aef79cf66d9f461bb5f51baaab295e5607e99af155a7e0a5ba *./usr/local/sbin/poweroff
 1f60b88fb1ba34b841bdc86cc948e854b08ec49393bdf784e11fdb9cb32aac11 *./usr/local/sbin/reboot
 046a2b8322d19612ebfe63462b9df9bdd640b8c9babc42426a8347b06161399f *./usr/local/sbin/setup-audio
-08c7e456cd8d8d8a206a7ea4c5448d9868c554f2a8de5372427a5c2abdf85d70 *./usr/local/sbin/start-plasma
+2d4b45e9e748b83bb9f286eebe0e5dfa0065d12b180d2418d55a88db2459aa42 *./usr/local/sbin/start-plasma
 414077f9b2517d799dfa9f091450b9c2267c9d9109a17ffced3e60e0dab605ec *./usr/local/sbin/switch-desktop
 4a1848add41e36a5ac1bd57c5c705df7dc38443573a925bd437ce6e6abbde9e1 *./usr/local/share/muyu-audio/50-muyu-q6apm.conf
 443833397b5d312f0d8b424966acac3cda9540aa695a2555159cf415f0a57900 *./usr/local/share/muyu/tray-dnd/ExpandedRepresentation.qml

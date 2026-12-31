@@ -25,8 +25,12 @@ DialogWidth=800
 [Containments][14][General]
 ToolBoxButtonState=top
 ToolBoxButtonX=372
-positions={"1600x1068":["1"\\,"14"\\,"desktop:/文件管理.desktop"\\,"0"\\,"1"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/浏览器.desktop"\\,"0"\\,"3"\\,"desktop:/系统设置.desktop"\\,"0"\\,"4"\\,"desktop:/终端.desktop"\\,"0"\\,"5"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"6"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"0"]\\,"3200x2136":["1"\\,"29"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/文件管理.desktop"\\,"0"\\,"3"\\,"desktop:/浏览器.desktop"\\,"0"\\,"0"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"1"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"6"\\,"desktop:/QQ.desktop"\\,"0"\\,"7"\\,"desktop:/系统设置.desktop"\\,"0"\\,"4"\\,"desktop:/终端.desktop"\\,"0"\\,"5"]\\,"1455x971":[""]\\,"1333x890":["2"\\,"12"\\,"desktop:/文件管理.desktop"\\,"0"\\,"6"\\,"desktop:/终端.desktop"\\,"0"\\,"5"\\,"desktop:/系统设置.desktop"\\,"0"\\,"4"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"3"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"1"\\,"desktop:/QQ.desktop"\\,"0"\\,"0"\\,"desktop:/浏览器.desktop"\\,"1"\\,"0"]}
+positions={"1600x1068":["1"\\,"14"\\,"desktop:/文件管理.desktop"\\,"0"\\,"1"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/浏览器.desktop"\\,"0"\\,"3"\\,"desktop:/系统设置.desktop"\\,"0"\\,"4"\\,"desktop:/终端.desktop"\\,"0"\\,"5"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"6"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"0"]\\,"3200x2136":["1"\\,"29"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/文件管理.desktop"\\,"0"\\,"3"\\,"desktop:/浏览器.desktop"\\,"0"\\,"0"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"1"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"6"\\,"desktop:/QQ.desktop"\\,"0"\\,"7"\\,"desktop:/系统设置.desktop"\\,"0"\\,"4"\\,"desktop:/终端.desktop"\\,"0"\\,"5"]\\,"1455x971":[""]\\,"1333x890":["1"\\,"12"\\,"desktop:/触控板设置.desktop"\\,"0"\\,"8"\\,"desktop:/重启回安卓.desktop"\\,"0"\\,"6"\\,"desktop:/终端.desktop"\\,"0"\\,"7"\\,"desktop:/文件管理.desktop"\\,"0"\\,"4"\\,"desktop:/QQ.desktop"\\,"0"\\,"5"\\,"desktop:/文本编辑.desktop"\\,"0"\\,"2"\\,"desktop:/系统设置.desktop"\\,"0"\\,"3"\\,"desktop:/浏览器.desktop"\\,"0"\\,"0"\\,"desktop:/屏幕键盘.desktop"\\,"0"\\,"1"]}
 sortMode=-1
+
+[Containments][14][Wallpaper][org.kde.image][General]
+Image=/usr/share/wallpapers/EveningGlow/
+SlidePaths=/usr/share/wallpapers/
 
 [Containments][2]
 activityId=
@@ -108,12 +112,15 @@ wallpaperplugin=org.kde.image
 immutability=1
 plugin=org.kde.plasma.devicenotifier
 
+[Containments][6][Applets][15][Configuration]
+PreloadWeight=65
+
 [Containments][6][Applets][20]
 immutability=1
 plugin=org.kde.plasma.volume
 
 [Containments][6][Applets][20][Configuration]
-PreloadWeight=75
+PreloadWeight=100
 
 [Containments][6][Applets][20][Configuration][General]
 migrated=true
@@ -123,24 +130,21 @@ immutability=1
 plugin=org.kde.plasma.networkmanagement
 
 [Containments][6][Applets][21][Configuration]
-PreloadWeight=35
+PreloadWeight=37
 
 [Containments][6][Applets][22]
 immutability=1
 plugin=org.kde.plasma.bluetooth
 
 [Containments][6][Applets][22][Configuration]
-PreloadWeight=27
+PreloadWeight=29
 
 [Containments][6][Applets][23]
 immutability=1
-plugin=org.kde.plasma.battery
+plugin=org.kde.plasma.keyboardlayout
 
 [Containments][6][Applets][23][Configuration]
-PreloadWeight=82
-
-[Containments][6][Applets][23][Configuration][General]
-showPercentage=true
+PreloadWeight=100
 
 [Containments][6][Applets][24]
 immutability=1
@@ -150,8 +154,15 @@ plugin=org.kde.plasma.notifications
 immutability=1
 plugin=org.kde.plasma.clipboard
 
+[Containments][6][Applets][26]
+immutability=1
+plugin=org.kde.plasma.battery
+
 [Containments][6][Applets][26][Configuration]
-PreloadWeight=42
+PreloadWeight=74
+
+[Containments][6][Applets][26][Configuration][General]
+showPercentage=true
 
 [Containments][6][ConfigDialog]
 DialogHeight=540
@@ -168,10 +179,10 @@ shownItems=org.kde.plasma.battery,org.kde.plasma.networkmanagement,org.kde.plasm
 [Containments][6][General]
 AppletOrder=23;22;21;20
 extraItems=org.kde.plasma.battery,org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.devicenotifier,org.kde.plasma.manage-inputmethod,org.kde.plasma.mediacontroller,org.kde.kscreen,org.kde.plasma.keyboardlayout,org.kde.plasma.notifications,org.kde.plasma.clipboard
-hiddenItems=org.kde.plasma.notifications,muyu-pen,org.kde.kscreen
+hiddenItems=org.kde.plasma.notifications,muyu-pen,org.kde.kscreen,org.kde.plasma.bluetooth
 knownItems=org.kde.plasma.battery,org.kde.plasma.networkmanagement,org.kde.plasma.volume,org.kde.plasma.bluetooth,org.kde.plasma.devicenotifier,org.kde.plasma.manage-inputmethod,org.kde.plasma.mediacontroller,org.kde.kscreen,org.kde.plasma.keyboardlayout,org.kde.plasma.notifications,org.kde.plasma.clipboard
 plugin=org.kde.plasma.private.systemtray
-shownItems=org.kde.plasma.battery,org.kde.plasma.bluetooth,org.kde.plasma.networkmanagement,org.kde.plasma.volume
+shownItems=org.kde.plasma.networkmanagement,org.kde.plasma.volume,Fcitx,org.kde.plasma.battery
 
 [General]
 extraItems=org.kde.plasma.bluetooth,org.kde.plasma.volume,org.kde.plasma.battery,org.kde.plasma.notifications
@@ -182,4 +193,4 @@ thickness=42
 
 [ScreenMapping]
 itemsOnDisabledScreens=
-screenMapping=desktop:/QQ.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/系统设置.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/屏幕键盘.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/浏览器.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/文本编辑.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/终端.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/文件管理.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/重启回安卓.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7
+screenMapping=desktop:/终端.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/QQ.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/文本编辑.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/浏览器.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/屏幕键盘.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/重启回安卓.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/文件管理.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/触控板设置.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7,desktop:/系统设置.desktop,0,ecb2658c-a15b-4e08-a51d-8c3c0eca95f7

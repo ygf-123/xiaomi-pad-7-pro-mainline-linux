@@ -387,6 +387,18 @@
 - **验证**（实机截图 + 像素亮度比，WCAG 对比度）：侧栏「常用程序」1.3 → **9.2**、侧栏「办公」→ **11.3**、应用名「系统设置」3.0 → **12.1**、搜索框 1.3 → **8.5**、底栏「应用程序/关机」→ **13.8**，全部远超 AA 4.5:1；启动器弹窗背景实测混合比例 alpha≈0.82（约八成不透明）。
 - **踩坑记录（别再试）**：把 `theme=` 换成 `default` 会让 plasmashell 起不来（黑屏、服务 `inactive (dead)`）；往主题 `plasmarc` 或用户 `plasmarc` 写 `[AdaptiveTransparency] enabled=false` 对 Kickoff 弹窗无效果；`kwinrc` 的 `blurEnabled=false` 是刻意的（省 GPU），关掉毛玻璃后半透明弹窗就像一层灰纱，属预期观感，不是 bug。重启 plasmashell 用 `pkill -f /usr/bin/plasmashell` 后 `systemctl --user start plasma-plasmashell`，**若第一次 start 没起来（服务还在 deactivating）等几秒再 start 一次**。
 
+### 2.39 托盘电池不显示百分比：applet 编号漂移把 showPercentage 挂到了别的插件上（2026-12-31）
+
+- **现象**：系统托盘电池图标只有图形、没有「14%」这种百分比文字（"电池托盘图标没有显示多少电量"）；UPower 本身正常（`/org/freedesktop/UPower/devices/battery_qcom_battmgr_bat` 报 `charging`，能量 3.96/28.28 Wh ≈ 14%）。
+- **根因**：`[Containments][N][Applets][M]` 里的 **applet id 不稳定**。重启托盘/重启 plasmashell 后编号会漂移：本次 `[Containments][6][Applets][23]` 的 `plugin=` 变成了 `org.kde.plasma.keyboardlayout`，真正的电池成了 `[Applets][26]`，而 `showPercentage=true` 还留在 id 23 的 `[Configuration][General]` 里。托盘设置里的「显示百分比」是**按 applet id 存**的，所以界面上看着是开着的，实际电池那个 applet 上没有这个键，就不画文字。仓库里旧快照还带着一个坏条目（`[Applets][26]` 只有 `[Configuration] PreloadWeight=42`、没有 `plugin=` 行），也是同一类漂移残留。
+- **修复（实机）**：删掉 `[Applets][23][Configuration][General] showPercentage=true`，写进 `[Applets][26][Configuration][General] showPercentage=true`，重启 plasmashell 后托盘显示 **14%**（截图核对，与 UPower 一致）。
+- **防复发**：
+  - 新增 `usr/local/sbin/muyu-tray-battery-pct.py`：读 `~/.config/plasma-org.kde.plasma.desktop-appletsrc`，找出所有 `plugin=org.kde.plasma.battery` 的 applet，确保其 `[Configuration][General]` 里有 `showPercentage=true`——**缺才补**（已有显式 `false` 则尊重用户选择），`[Configuration][General]` 缺失时会新建该分节，输出保持 Plasma 的「每节一个空行」风格；**幂等**，已正确时打印 no-op 直接退出；**plasmashell 在跑时自动跳过**（它在退出时会重写整份配置，写了也白写），可加 `--force`；任何异常都 exit 0，绝不挡登录。
+  - `usr/local/sbin/start-plasma`：在拉起 `kded5`/`plasmashell` 之前调用该脚本（仅当 plasmashell 未运行时），日志 `/tmp/muyu-tray-battery-pct.log`。
+  - 把实机 `home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc` 同步进 rootfs：每个 `[Applets][N]` 都有 `plugin=` 行，电池为 id 26 且带 `showPercentage=true`，同时带上当前桌面布局/壁纸（EveningGlow）/托盘显示与隐藏项（`shownItems` 含 `Fcitx`、`hiddenItems` 含 `org.kde.plasma.bluetooth`）。
+- **附带确认（"掉线"真相）**：排查中途平板整个失联（USB 网卡消失、WiFi 不通），实际是**正常重启**而非崩溃：`journalctl -b -1` 有 `systemd-reboot.service`/`reboot.target`，`org.kde.LogoutPrompt` 由 plasmashell 在 19:02:15 调起（当时启动器开着，多半误点了底部「重启」）。顺带验证 §2.36 生效：重启 5 秒完成，不再卡 120 秒。重启后 `uptime` 只有几分钟，SSH 重新插 USB 即恢复（`root@172.16.42.1`），但 `/tmp` 被清空，`cap2.py`/`tap.py`/`inject.py` 需要重新 scp。
+- **踩坑**：`pkill -f "/usr/bin/plasmashell"` 会把自己那条 ssh 远端 shell 一起杀掉（命令行里含同样字符串），表现为后续命令不执行、输出空白 → 改用 `systemctl --user restart plasma-plasmashell`，服务停在 `deactivating` 时等 4–8 秒再 `start` 一次。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -405,6 +417,7 @@
 | USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
 | 物理键盘触控板手势 | ✅ 已完成 | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；指针跳位与点「重启」卡死已修复，见 §2.34 / §2.36。桌面「触控板设置」与系统设置菜单均可打开 |
 | 外观 / 配色方案 | ✅ 已统一为 Breeze Dark | `plasmarc` 与 `kdeglobals` 都指向 BreezeDark，且 `kdeglobals` 内联 `[Colors:*]` 与 `BreezeDark.colors` 完全一致——**改配色方案必须同时改内联颜色组**，否则启动器/弹窗会「深色底 + 深字」看不见（§2.38）。本机只有 `breeze-dark` 的颜色定义、没有 SVG，弹窗背景回退 `default` 主题 |
+| 托盘电池百分比 | ✅ 已修复 + 开机自愈 | 电池 applet 的 `showPercentage=true` 会因 applet id 漂移挂到别的插件上（§2.39），已把实机配置同步进 rootfs，并由 `muyu-tray-battery-pct.py` 在 plasmashell 启动前每次幂等校正 |
 
 ## 4. 安全与边界（给接手者的红线）
 

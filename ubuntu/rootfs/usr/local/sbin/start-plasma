@@ -259,6 +259,16 @@ if ! pgrep -x fcitx5 >/dev/null 2>&1; then
 fi
 
 
+# Self-heal: applet ids in plasma-org.kde.plasma.desktop-appletsrc drift between
+# sessions, so the tray battery applet's showPercentage=true can end up on an
+# unrelated applet (e.g. keyboardlayout) and the tray battery icon then shows
+# no percentage at all. Re-attach the key to the real battery applet before
+# plasmashell reads the file (must run while plasmashell is stopped: it
+# rewrites the file on exit). Idempotent; no-op when already correct.
+if ! pgrep -x plasmashell >/dev/null 2>&1; then
+    /usr/bin/python3 /usr/local/sbin/muyu-tray-battery-pct.py >>/tmp/muyu-tray-battery-pct.log 2>&1 || true
+fi
+
 # Start kded5 and plasmashell directly (no ksmserver/session restore complexity).
 if ! pgrep -x kded5 >/dev/null 2>&1; then
     setsid /usr/bin/kded5 >>/tmp/kded5.log 2>&1 &
