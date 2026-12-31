@@ -50,13 +50,14 @@ b67455c70a2559fbb6872949974c79503f9005ec44fd99ea2ca1f8ae47fe4d09 *./etc/udev/rul
 a3493b6bb36b53e771c4516e1fd9cb5264dfa8d53f79ecf931bdc60916315732 *./home/ygf/.config/fcitx5/config
 30e80b6d3c6b61b90bebe3c6dc6a25bfc667f8e8960c3a105c528d335beaf9fb *./home/ygf/.config/fcitx5/profile
 45ca824a921b187c2c12eda102d9b469b0bdb82e2e786b835f500568ca920d9d *./home/ygf/.config/kdedrc
-93a0359bad88c4a56d1bc942374d837799ad78b3f5ec751b4a98cbfb6424a618 *./home/ygf/.config/kdeglobals
+2f5be6716012e57c4c56dcacf15fa1d04a6b7eaf291afbb80c4939bf00c47ebf *./home/ygf/.config/kdeglobals
 18a0c00b4fe890114a6b022d43754c0dc986aefd1814264f702cf923b417c320 *./home/ygf/.config/kwinrc
 3fb9746ef0da3499f69a0d2b4648ab2d05b0ef6ff798ff8e10b0993f231f6074 *./home/ygf/.config/kwinrulesrc
 22d1b9175550c87a06447b35b51972594c7b0178cd6454d7c893077fda5a0850 *./home/ygf/.config/muyu-pen-keys.conf
 5abfe2b42612fe0b0c4028ef6f0c28fe78c150250b8210072387967bd790146e *./home/ygf/.config/muyu-power.conf
 4786aadc9a0394e139ba053b91eb85d645edea3a3e367367c53d9a015bb39c49 *./home/ygf/.config/muyu-touchpad.conf
 130459abee71a52ab185714d4ce8bdbaad58b827e6bb252b072ca07eda0f72d7 *./home/ygf/.config/plasma-org.kde.plasma.desktop-appletsrc
+f273dcda98befaa825c19ac2ddf8ac5e299d4025d1b3b1c39b3d2a4ff1f3d9fd *./home/ygf/.config/plasmarc
 ac1eb1d0a51be2644c0afffee7263424476a44592f9af34a55ac4e29dc7edb66 *./home/ygf/.config/user-dirs.dirs
 42ccb8d04c8f0897523ae5ad5c145f78ba1774104ded718c398e99d529837e35 *./home/ygf/.local/share/user-places.xbel
 d02dbed24d1ac8e8f330389200eca8982fa6ca5760e192213fc265b803669e88 *./home/ygf/Desktop/触控板设置.desktop

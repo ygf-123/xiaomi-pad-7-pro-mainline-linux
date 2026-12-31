@@ -376,6 +376,17 @@
 - **验证**（设备实测）：① 按键唤醒 → `bl=500 bl_power=0 dpms=On`；② 手动把 `bl_power` 写成 `4` → 2 s 内自动回到 `0`、`dpms=On`（日志 `connector Off while active -> forcing DPMS on`）；③ `kscreen-doctor --dpms off` → 3 s 内被拉回 `On`；④ 唤醒后 `Novatek NT36532 Touchscreen` 在 KWin 中 `enabled=true`、`ID_SEAT=seat0`，12 个输入设备齐全，`/sys/kernel/debug/dri/0/crtc-0/status` 有 `fps>0`；⑤ 亮度设为 900（`dpms=On`），桌面恢复可见。
 - **遗留**：KWin `ScreenShot2.CaptureActiveScreen` 在本会话偶发 25 s 超时（`Compositor active=true`、`kscreen-doctor` 正常），暂不影响使用；诊断优先看 `bl_power`/`dpms`/`fps` 三项，别再靠截图判断"画面是否冻结"。
 
+### 2.38 应用启动器（Kickoff）黑底黑字：主题与配色方案错配（2026-12-31）
+
+- **现象**：应用启动器里文字几乎看不见（"应用启动器上面的字都是黑色的"）——侧栏分类名（常用程序/办公/工具…）、应用名（系统设置/Dolphin 文件管理器/Konsole 命令行…）、搜索框提示全是深色，压在半透明深色弹窗上。
+- **根因**：`~/.config/kdeglobals` 写着 `[General] ColorScheme=BreezeDark`，但文件里**内联**的 `[Colors:Button]`/`[Colors:View]`/`[Colors:Window]` 等分组还是 BreezeLight 的值（`ForegroundNormal=35,38,41`、`BackgroundNormal=255,255,255`）。`KColorScheme` 优先读内联分组、并不回读 `/usr/share/color-schemes/*.colors`，于是「Plasma 主题（面板 + 弹窗背景）＝ 深色」和「文字配色 ＝ 浅色方案的深字」互相打架。同一处错配还让 Konsole 工具栏、窗口标题栏是浅色而面板是深色。
+- **为什么弹窗口是深色**：本机 `plasma-framework` 只带 `breeze-dark`/`breeze-light` 的 3 个文件（`colors`/`metadata.json`/`plasmarc`），没有 `widgets`/`dialogs`/`icons` 等 SVG；Kickoff 的 `dialogs/background` 等元素回退到 `default` 主题（深色）。所以**配色方案必须是深色**，否则必然「深色底 + 深字」。源里没有 `plasma-theme-breeze`（`apt-cache policy` 查不到），不要指望装包解决。
+- **修复**：
+  - `home/ygf/.config/kdeglobals`：保留 `[$Version]`/`[General]`/`[Icons]`/`[KDE]`/`[KFileDialog Settings]`/`[WM]`，把整段颜色组替换为 `/usr/share/color-schemes/BreezeDark.colors` 的真实值（`ForegroundNormal=252,252,252`、`Window BackgroundNormal=42,46,50` 等），并去掉 `.colors` 尾部带 `Name[xx]` 的元数据块。
+  - 新增 `home/ygf/.config/plasmarc`：`colorScheme=BreezeDark` + `theme=breeze-dark`（此前该文件只存在于设备本地、不在 rootfs，刷机后就丢主题名）。
+- **验证**（实机截图 + 像素亮度比，WCAG 对比度）：侧栏「常用程序」1.3 → **9.2**、侧栏「办公」→ **11.3**、应用名「系统设置」3.0 → **12.1**、搜索框 1.3 → **8.5**、底栏「应用程序/关机」→ **13.8**，全部远超 AA 4.5:1；启动器弹窗背景实测混合比例 alpha≈0.82（约八成不透明）。
+- **踩坑记录（别再试）**：把 `theme=` 换成 `default` 会让 plasmashell 起不来（黑屏、服务 `inactive (dead)`）；往主题 `plasmarc` 或用户 `plasmarc` 写 `[AdaptiveTransparency] enabled=false` 对 Kickoff 弹窗无效果；`kwinrc` 的 `blurEnabled=false` 是刻意的（省 GPU），关掉毛玻璃后半透明弹窗就像一层灰纱，属预期观感，不是 bug。重启 plasmashell 用 `pkill -f /usr/bin/plasmashell` 后 `systemctl --user start plasma-plasmashell`，**若第一次 start 没起来（服务还在 deactivating）等几秒再 start 一次**。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -393,6 +404,7 @@
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
 | USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
 | 物理键盘触控板手势 | ✅ 已完成 | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；指针跳位与点「重启」卡死已修复，见 §2.34 / §2.36。桌面「触控板设置」与系统设置菜单均可打开 |
+| 外观 / 配色方案 | ✅ 已统一为 Breeze Dark | `plasmarc` 与 `kdeglobals` 都指向 BreezeDark，且 `kdeglobals` 内联 `[Colors:*]` 与 `BreezeDark.colors` 完全一致——**改配色方案必须同时改内联颜色组**，否则启动器/弹窗会「深色底 + 深字」看不见（§2.38）。本机只有 `breeze-dark` 的颜色定义、没有 SVG，弹窗背景回退 `default` 主题 |
 
 ## 4. 安全与边界（给接手者的红线）
 
