@@ -68,16 +68,20 @@ for attempt in range(10):
         break
     time.sleep(2)
 
-# 2. Theme basics (icons/widget style/fonts, no lookandfeel overwrite of our panel)
+# 2. Theme basics (icons/widget style/fonts, no lookandfeel overwrite of our panel).
+# Must stay Dark: the desktop theme/popup background falls back to the dark
+# default plasma theme, so light colours give dark-on-dark text (STATUS 2.38),
+# and the tray monochrome icons only turn white with the breeze-dark icon
+# theme (STATUS 2.40).
 for cfg, group, key, val in [
-    ("kdeglobals", "Icons", "Theme", "breeze"),
+    ("kdeglobals", "Icons", "Theme", "breeze-dark"),
     ("kdeglobals", "KDE", "widgetStyle", "Breeze"),
-    ("kdeglobals", "General", "ColorScheme", "BreezeLight"),
+    ("kdeglobals", "General", "ColorScheme", "BreezeDark"),
     ("kcminputrc", "Mouse", "cursorTheme", "breeze_cursors"),
     ("kwinrc", "Plugins", "blurEnabled", "false"),
 ]:
     run(["kwriteconfig5", "--file", cfg, "--group", group, "--key", key, val])
-run(["plasma-apply-colorscheme", "BreezeLight"])
+run(["plasma-apply-colorscheme", "BreezeDark"])
 run(["qdbus", "org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"])
 
 # 3. Desktop shortcuts (touch-friendly big icons)

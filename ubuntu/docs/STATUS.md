@@ -399,6 +399,18 @@
 - **附带确认（"掉线"真相）**：排查中途平板整个失联（USB 网卡消失、WiFi 不通），实际是**正常重启**而非崩溃：`journalctl -b -1` 有 `systemd-reboot.service`/`reboot.target`，`org.kde.LogoutPrompt` 由 plasmashell 在 19:02:15 调起（当时启动器开着，多半误点了底部「重启」）。顺带验证 §2.36 生效：重启 5 秒完成，不再卡 120 秒。重启后 `uptime` 只有几分钟，SSH 重新插 USB 即恢复（`root@172.16.42.1`），但 `/tmp` 被清空，`cap2.py`/`tap.py`/`inject.py` 需要重新 scp。
 - **踩坑**：`pkill -f "/usr/bin/plasmashell"` 会把自己那条 ssh 远端 shell 一起杀掉（命令行里含同样字符串），表现为后续命令不执行、输出空白 → 改用 `systemctl --user restart plasma-plasmashell`，服务停在 `deactivating` 时等 4–8 秒再 `start` 一次。
 
+### 2.40 托盘图标改成白色 + 清掉开机脚本把主题重置回浅色的坑（2026-12-31）
+
+- **需求/现象**：用户要求「把托盘图标改成白色」。切换前截屏可见托盘里的 Wi‑Fi、键盘布局图标是**深灰**（`#232629`），压在深色面板上几乎看不见；音量图标看着偏白只是因为它来自另一组资源。启动器、桌面图标不受影响（彩色图标主题 `breeze` 自带）。
+- **根因**：`~/.config/kdeglobals` 里 `[Icons] Theme=breeze`（浅色图标主题）。Breeze 的符号图标 SVG 内嵌 `.ColorScheme-Text{color:#232629}`，`breeze-dark` 才是 `#eff0f1`（近白）；两者文件结构一致，`breeze-dark` 的 `index.theme` 写着 `Inherits=breeze,hicolor`，缺的图标会回退到 `breeze`，所以切过去不会丢图标。
+- **隐藏的第二个坑**：开机后 `switch-desktop` 会跑 `/usr/local/sbin/muyu-plasma-postsetup`，它第 73/75/80 行硬编码强行写回 `kdeglobals [Icons] Theme=breeze`、`[General] ColorScheme=BreezeLight`，并执行 `plasma-apply-colorscheme BreezeLight`——**每次启动都把主题名和图标主题重置成浅色**。本次重启（19:02）后 `[General] ColorScheme=BreezeLight` 正是它写的（`/tmp/plasma-postsetup.log` 有 `19:02:07 start` … `19:02:10 postsetup done`）。当时内联 `[Colors:*]` 仍是深色，所以 §2.38 的启动器可读性没立刻复发；但这是一个**随时会咬人的不一致**：KDE 设置里显示浅色方案，只要有人再触发一次「应用配色方案」，内联颜色组就会被刷成浅色 → 启动器黑底黑字回归。
+- **修复**：
+  - 实机：`[Icons] Theme=breeze-dark`；再 `plasma-apply-colorscheme BreezeDark` 把 `ColorScheme` 修正回深色（顺带把 `[WM]` 的 `activeBackground` 等对齐 `BreezeDark.colors`：49,54,59 / 42,46,50 / 161,169,177）。
+  - `usr/local/sbin/muyu-plasma-postsetup`：三处改为 `breeze-dark` / `BreezeDark`，并加注释写明**必须保持深色**（同时涉及 §2.38 弹窗背景回退深色、§2.40 托盘单体图标变白），避免以后再被改回浅色。
+  - 仓库 `home/ygf/.config/kdeglobals` 同步为实机当前文件（KConfig 重排后的顺序 + LF）。
+- **验证**：改 `[Icons]` 后**立即截图无变化**（托盘 `IconItem` 不监听图标主题变更），`systemctl --user restart plasma-plasmashell` 后截屏 Wi‑Fi/音量/键盘布局图标全变白；图标区亮度量化：`lum>150` 像素 194 → 309、`lum>200` 像素 114 → 175；随后 `plasma-apply-colorscheme BreezeDark` 与重启 plasmashell 后复测仍为白色。打开启动器截图确认：侧栏/应用名/搜索框白色可读、应用图标彩色正常、桌面图标正常（`breeze-dark` 回退 `breeze` 生效）。
+- **踩坑**：只改 `kdeglobals [Icons]` 不重启 plasmashell 不生效；`plasma-apply-colorscheme --list` 不存在（`未知选项"list"`），直接给方案名即可；它会在 `[ColorEffects:Disabled]` 补空键 `ChangeSelectionColor=`/`Enable=` 属正常。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -417,6 +429,7 @@
 | USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
 | 物理键盘触控板手势 | ✅ 已完成 | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；指针跳位与点「重启」卡死已修复，见 §2.34 / §2.36。桌面「触控板设置」与系统设置菜单均可打开 |
 | 外观 / 配色方案 | ✅ 已统一为 Breeze Dark | `plasmarc` 与 `kdeglobals` 都指向 BreezeDark，且 `kdeglobals` 内联 `[Colors:*]` 与 `BreezeDark.colors` 完全一致——**改配色方案必须同时改内联颜色组**，否则启动器/弹窗会「深色底 + 深字」看不见（§2.38）。本机只有 `breeze-dark` 的颜色定义、没有 SVG，弹窗背景回退 `default` 主题 |
+| 系统托盘图标颜色 | ✅ 已改白色 | `kdeglobals [Icons] Theme=breeze-dark`（`breeze` 的符号图标是 `#232629` 深灰，暗色面板上看不见）；`muyu-plasma-postsetup` 曾每次开机硬编码写回 `breeze`/`BreezeLight`，已一并改为 `breeze-dark`/`BreezeDark`（§2.40） |
 | 托盘电池百分比 | ✅ 已修复 + 开机自愈 | 电池 applet 的 `showPercentage=true` 会因 applet id 漂移挂到别的插件上（§2.39），已把实机配置同步进 rootfs，并由 `muyu-tray-battery-pct.py` 在 plasmashell 启动前每次幂等校正 |
 
 ## 4. 安全与边界（给接手者的红线）

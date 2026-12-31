@@ -1,56 +1,14 @@
 [$Version]
 update_info=filepicker.upd:filepicker-remove-old-previews-entry,fonts_global.upd:Fonts_Global,fonts_global_toolbar.upd:Fonts_Global_Toolbar,icons_remove_effects.upd:IconsRemoveEffects,kwin.upd:animation-speed,style_widgetstyle_default_breeze.upd:StyleWidgetStyleDefaultBreeze
 
-
-[General]
-ColorScheme=BreezeDark
-ColorSchemeHash=32dc6f7a92bd354a14bcf38f7991e8de66fed1fe
-
-
-[Icons]
-Theme=breeze
-
-
-[KDE]
-Theme=breeze-dark
-widgetStyle=Breeze
-
-
-[KFileDialog Settings]
-Allow Expansion=false
-Automatically select filename extension=true
-Breadcrumb Navigation=true
-Decoration position=2
-LocationCombo Completionmode=5
-PathCombo Completionmode=5
-Show Bookmarks=false
-Show Full Path=false
-Show Inline Previews=true
-Show Preview=false
-Show Speedbar=true
-Show hidden files=false
-Sort by=Name
-Sort directories first=true
-Sort hidden files last=false
-Sort reversed=false
-Speedbar Width=108
-View Style=DetailTree
-
-
-[WM]
-activeBackground=37,45,52
-activeBlend=252,252,252
-activeForeground=252,252,252
-inactiveBackground=30,36,42
-inactiveBlend=158,170,178
-inactiveForeground=158,170,178
-
 [ColorEffects:Disabled]
+ChangeSelectionColor=
 Color=56,56,56
 ColorAmount=0
 ColorEffect=0
 ContrastAmount=0.65
 ContrastEffect=1
+Enable=
 IntensityAmount=0.1
 IntensityEffect=2
 
@@ -176,3 +134,42 @@ ForegroundNeutral=246,116,0
 ForegroundNormal=252,252,252
 ForegroundPositive=39,174,96
 ForegroundVisited=155,89,182
+
+[General]
+ColorScheme=BreezeDark
+ColorSchemeHash=32dc6f7a92bd354a14bcf38f7991e8de66fed1fe
+
+[Icons]
+Theme=breeze-dark
+
+[KDE]
+Theme=breeze-dark
+widgetStyle=Breeze
+
+[KFileDialog Settings]
+Allow Expansion=false
+Automatically select filename extension=true
+Breadcrumb Navigation=true
+Decoration position=2
+LocationCombo Completionmode=5
+PathCombo Completionmode=5
+Show Bookmarks=false
+Show Full Path=false
+Show Inline Previews=true
+Show Preview=false
+Show Speedbar=true
+Show hidden files=false
+Sort by=Name
+Sort directories first=true
+Sort hidden files last=false
+Sort reversed=false
+Speedbar Width=108
+View Style=DetailTree
+
+[WM]
+activeBackground=49,54,59
+activeBlend=252,252,252
+activeForeground=252,252,252
+inactiveBackground=42,46,50
+inactiveBlend=161,169,177
+inactiveForeground=161,169,177

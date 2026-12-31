@@ -50,7 +50,7 @@ b67455c70a2559fbb6872949974c79503f9005ec44fd99ea2ca1f8ae47fe4d09 *./etc/udev/rul
 a3493b6bb36b53e771c4516e1fd9cb5264dfa8d53f79ecf931bdc60916315732 *./home/ygf/.config/fcitx5/config
 30e80b6d3c6b61b90bebe3c6dc6a25bfc667f8e8960c3a105c528d335beaf9fb *./home/ygf/.config/fcitx5/profile
 45ca824a921b187c2c12eda102d9b469b0bdb82e2e786b835f500568ca920d9d *./home/ygf/.config/kdedrc
-2f5be6716012e57c4c56dcacf15fa1d04a6b7eaf291afbb80c4939bf00c47ebf *./home/ygf/.config/kdeglobals
+35cd9d88a0cf45efcdf82b9f67065e0450cb3eb89cbdeae791649da7ff9e15fe *./home/ygf/.config/kdeglobals
 18a0c00b4fe890114a6b022d43754c0dc986aefd1814264f702cf923b417c320 *./home/ygf/.config/kwinrc
 3fb9746ef0da3499f69a0d2b4648ab2d05b0ef6ff798ff8e10b0993f231f6074 *./home/ygf/.config/kwinrulesrc
 22d1b9175550c87a06447b35b51972594c7b0178cd6454d7c893077fda5a0850 *./home/ygf/.config/muyu-pen-keys.conf
@@ -103,7 +103,7 @@ c79493c05e7ced97d522c94a4d26ebd7a790266e6388c96345a020d152f891b5 *./usr/local/sb
 eeb9e2c0b222c1e5b9ee01f043efbf92c9de34f443432eba34c3ec03a5fcacd9 *./usr/local/sbin/muyu-logind-session.py
 971bc6fb23afd7acade380e2bc28e1199a5b5d8186a4acc5c26e469c0924f872 *./usr/local/sbin/muyu-maliit-fixes.sh
 e8d65fbff93cf3fb3c2ed2836e14e7e508be66b4ecd3b35f9f85e7764d592062 *./usr/local/sbin/muyu-net-systemd.sh
-b420e8958f0f5ad11b5b849a0b85dfc3d15a259d620c6e3cf82ddce8c8cd08d0 *./usr/local/sbin/muyu-plasma-postsetup
+5f69e1490c34c3cebb1778d8650c5973b1e5f28b50cac4d504c7a71b9ba96885 *./usr/local/sbin/muyu-plasma-postsetup
 34da62f5f09a8a2cdb54a5028c8a0402ba2c3bd140543a740d8583681b06ad28 *./usr/local/sbin/muyu-power-action.sh
 1141cde6dcc37779493ea3d0c0e2742802a8f89e291b6d9718a25d93291fe860 *./usr/local/sbin/muyu-sleep-hooks.sh
 89610da18a3e1d0d09dca7c28c2cd1467071ac6ba4b0e9f656bc041553a46eda *./usr/local/sbin/muyu-start-polkit-agent.sh
