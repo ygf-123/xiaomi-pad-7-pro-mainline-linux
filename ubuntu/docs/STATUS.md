@@ -411,6 +411,51 @@
 - **验证**：改 `[Icons]` 后**立即截图无变化**（托盘 `IconItem` 不监听图标主题变更），`systemctl --user restart plasma-plasmashell` 后截屏 Wi‑Fi/音量/键盘布局图标全变白；图标区亮度量化：`lum>150` 像素 194 → 309、`lum>200` 像素 114 → 175；随后 `plasma-apply-colorscheme BreezeDark` 与重启 plasmashell 后复测仍为白色。打开启动器截图确认：侧栏/应用名/搜索框白色可读、应用图标彩色正常、桌面图标正常（`breeze-dark` 回退 `breeze` 生效）。
 - **踩坑**：只改 `kdeglobals [Icons]` 不重启 plasmashell 不生效；`plasma-apply-colorscheme --list` 不存在（`未知选项"list"`），直接给方案名即可；它会在 `[ColorEffects:Disabled]` 补空键 `ChangeSelectionColor=`/`Enable=` 属正常。
 
+### 2.41 锁屏面容解锁（前置 OV32D40 + libcamera + LBPH + PAM）——替代指纹（2026-12-31）
+
+- **背景**：侧边指纹不做（§3：需要 UFS RPMB/KeyMint，且会破坏双系统），用户改用**面容解锁**。最终形态：锁屏上按任意键或碰一下屏幕 → 前置摄像头扫脸（约 0.6–1.2 s）→ 通过即自动解锁；不通过/超时 3 s 后自动重试；密码输入始终可用兜底。
+- **硬件与驱动事实**：
+  - 前置 `ov32d40`（i2c `2-0010`，subdev `/dev/v4l-subdev28`，libcamera 相机 id 1，属性 Model=ov32d40 / Location=0 / Rotation=270）；后置 `s5kjn1`（Location=1 / Rotation=90）。
+  - **v4l2 直连拉流直接 -EPIPE，必须走 libcamera**：`apt install python3-libcamera`（0.2.0）即可，`cam -c 2 --capture=1 --file=…` 单帧 0.256 s（`3264x1836 SBGGR10_CSI2P`，7 490 880 B，stride 4080）。
+  - Python 绑定坑：模块在 `/usr/lib/aarch64-linux-gnu/python3.12/site-packages`，脚本里要手动 `sys.path.insert`；`CameraManager` 没有构造函数用 `.singleton()`；`cam.streams` 是 **set**；`Request.buffers` 是 `{Stream: FrameBuffer}`；`FrameBuffer.Plane` 只有 `fd/offset/length`，读帧要 `mmap.mmap(fd, length, MAP_SHARED, PROT_READ, offset=…)` + `np.frombuffer`；必须先 `cam.start()` 再 `create_request/queue_request`；`CameraConfiguration` 无 `transform`。连续取流实测 **29 fps**。
+  - 传感器控件：`exposure` 4..2539（`frame_length-12`）、`analogue_gain` 288..15872，**必须 `v4l2-ctl --list-ctrls --all` 才看得到 exposure**（在 User Controls 下）。实测曝光 4→2500 亮度几乎不变、增益 7936→15872 明显变亮，故最终 `exposure=2535 gain=15872 avg=3`（`/var/lib/muyu-face/config.json`）。
+- **处理链**（全程 numpy + OpenCV，`core.py`）：
+  1. MIPI 10 bit 解包（5 字节 4 像素）→ 不解马赛克，Bayer 4×4 块均值降采样（`sum>>6`）→ **816×459 灰度**（`unpack 0.022 s + to_gray 0.029 s`）；
+  2. 百分位 (1,99) 拉伸 + `CLAHE(2.0, 8×8)`；
+  3. Haar `haarcascade_frontalface_default.xml` 检测，**4 个方向（0/90/180/270）各试一次**并记住命中的 rotation（下次先试，快路径）；`import numpy,cv2` 约 0.22 s，4 方向检测约 0.15 s；
+  4. 裁 128×128（去掉 15% 边缘）+ `equalizeHist` → `LBPHFaceRecognizer_create(radius=1, neighbors=8, grid_x=8, grid_y=8)`。
+- **阈值标定实测**（`threshold=90.0`）：本人实时距离 **64.2–68.2（均值 66.5）**、AI 生成人脸冒充 130.3–132.3、训练样本自身 0.0；6 次录入训练（`samples=6`），模拟测试 111–120 px 宽人脸 + σ≤30 噪声仍可检出。
+- **PAM 集成**：`kscreenlocker_greet` 的 PAM 服务名是 **`kde`**（journal 里 `pam_unix(kde:auth)`，不是 `kscreenlocker`）。`/etc/pam.d/kde` 首行加 `auth sufficient pam_exec.so quiet /usr/local/sbin/muyu-face-auth`，其余保持 `@include common-auth` 等——**不要用 requisite/required，也不要写进 common-auth**（否则会挡住密码登录/sshd）。`pam_exec` 会在命令末尾追加 PAM_TYPE（`auth`）位置参数，所以 CLI 的 `auth` 子命令用 `extra nargs="*"` 吞掉。钩子以 **ygf** 身份运行（root 预建的 644 日志会写不进去，表现为「钩子像没执行」）→ 日志固定 `/var/log/muyu-face.log`，并由 `etc/tmpfiles.d/muyu.conf` 建 0666（`z /dev/uinput 0666` 也是靠它，`confirm.py` 才能以 ygf 注入按键）。
+- **锁屏 QML 行为（关键，别当成 bug）**——`/usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/lockscreen/LockScreenUi.qml`：
+  - `calledUnlock` 只在 `uiVisible` 变 true 时触发 `authenticator.tryUnlock()`，即**按任意键或触摸屏幕才开始扫脸**，锁屏静置不会开摄像头；
+  - `onFailed` → `graceLockTimer`(3 s) 重启 → 再 `tryUnlock()`，即失败后**每 3 秒自动重试**；
+  - `onSucceeded`：有密码提示符（`hadPrompt`）才 `Qt.quit()`；**无提示符成功时不退出，而是切到 `NoPasswordUnlock.qml`**（一个 "Unlock" 按钮，`onClicked: Qt.quit()`，回车/点击才真正退出）；
+  - `kscreenlocker_greet --immediateLock --graceTime 5000`：**锁定后 5 秒内按回车会无密码直接解锁**，所以自动化测试必须等 ≥7 s 再注入按键。
+- **自动补按回车（`confirm.py`）与踩坑**：`muyu-face-auth` 在 `auth ok` 后 `setsid /usr/bin/python3 /usr/local/lib/muyu-face/confirm.py … &` 后台补按一次回车替用户点掉 Unlock 按钮。**必须异步**：若同步阻塞在钩子里，`pam_exec` 还没把 PAM_SUCCESS 交回 kscreenlocker，QML 还没切到 `NoPasswordUnlock`，注入的回车全部打空（实测日志 `confirm press 1..3 greeter=1` 却不解锁）。`confirm.py` 每次注入前扫 `/proc` 确认 `kscreenlocker_greet` 还在，greeter 已退出（例如用户手动敲了密码）就完全不注入，避免回车落到桌面应用。
+- **组件与文件**（均已同步进 `rootfs/`）：
+  - `usr/local/lib/muyu-face/core.py`（采集/检测/识别/建档/校验，644）、`usr/local/lib/muyu-face/confirm.py`（补回车，755）；
+  - `usr/local/sbin/muyu-face`（CLI：`preview` / `enroll` / `auth [-v] [--pam]` / `status` / `self-test --file`）、`usr/local/sbin/muyu-face-auth`（pam_exec 钩子，`LIBCAMERA_LOG_LEVELS='*:ERROR'` 压掉 libcamera WARN 噪声）；
+  - `usr/local/bin/muyu-face-setup` + `usr/share/applications/muyu-face-setup.desktop`（应用菜单「面容解锁」：GTK3 暗色界面，实时灰度预览 + 绿框 + 录入 + 测试比对 + 阈值/增益/曝光/朝向存 `config.json`）；
+  - `etc/pam.d/kde`（钩子行）、`etc/tmpfiles.d/muyu.conf`（日志 0666）；
+  - 数据目录 `/var/lib/muyu-face/`：`config.json`（`{"avg":3,"enabled":true,"exposure":2535,"gain":15872,"min_face":64,"neighbors":5,"rotation":0,"samples":6,"scale":1.12,"threshold":90.0}`）、`model.yml`（LBPH，6 样本，955 KB）、`samples/face-00..05.png`（128×128）。设备本地 tuition 数据不入库（重新录入即可）。
+- **验证**：
+  - `/etc/pam.d/` 无关误建文件（曾误建 `pam.d/kscreenlocker`，已删）；`pamtester kde ygf authenticate/acct_mgmt/open_session/setcred` 全部成功；
+  - 端到端（保留日志）连续 3 次：锁定 → 等 7 s → 注入一次回车（模拟按键）→ `pam-enter user=ygf service=kde type=auth` → `auth ok conf=69.3~72.9 tries=1 rotation=0` → `confirm done unlocked=0`（greeter 随即退出）→ `GetActive=false`、`kscreenlocker_greet` 进程数为 0。**一次按键即可完成扫脸+解锁**；
+  - 失败回落：临时挪走 `model.yml` → 日志 `auth no-model (skip)`、屏幕保持锁定（`GetActive=true`），注入 `muyu` 密码 + 回车照常解锁；恢复 `model.yml` 后重测扫脸正常。
+- **安全注意**：LBPH 是 2D 纹理匹配，**没有活体检测**，照片/屏幕/视频可骗过（阈值只挡陌生人，不挡照片）。当前定位是「方便 > 防照片」，只在锁屏用 `sufficient` 放行、密码兜底完好；对安全敏感场景请先在设置界面把「启用」关掉或直接删 `/var/lib/muyu-face/model.yml`。日志只记时间/conf/rotation，不留图像。
+- **复测命令**（SSH root@172.16.42.1）：
+
+```bash
+muyu-face status                      # 配置 + 模型 + 最近一次结果
+muyu-face self-test --file /tmp/x.png # 用现成图片走一遍检测/识别
+tail -n 20 /var/log/muyu-face.log
+# 触发一次完整锁屏回归（先确认 ygf 正对平板）
+setpriv --reuid=1000 --regid=1000 --clear-groups \
+  env HOME=/home/ygf XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  qdbus org.freedesktop.ScreenSaver /ScreenSaver Lock
+sleep 7; python3 /tmp/face_inject_keys.py ""    # 注入回车 = 「按任意键」，随后应自动解锁
+```
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -420,7 +465,8 @@
 | 原装磁吸键盘 / 手写笔 | ✅ 吸附充电 + 自动连接 + 弹窗/托盘已闭环 | 键盘 0041 修复仍在镜像里，待带键盘复测；焦点笔磁吸检测与 Qi 反充已实测正常（§2.18），笔的 BLE MAC 已从安卓配对记录取得并写入设备本地 `/etc/muyu/pen_mac`（不入库），实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT；吸附弹窗 + 隐藏托盘电量图标见 §2.19；笔尖压感/侧键数值待用户实际书写复测 |
 | 合盖事件细分 | ⚠️ 部分 | 已确认保护壳/键盘盖合盖触发 `SW_LID`（code=0）；键盘 360° 反折触发 `SW_TABLET_MODE`（code=1）只记日志，未做平板模式逻辑 |
 | 息屏 / 睡眠 / 休眠 | ✅ 分级睡眠（摸屏即亮 + 久置真睡，时长/锁屏可设置，唤醒亮屏并锁屏） | `pwrkey-daemon` 空闲 180s/合盖只写背光（`brightness=0`），摸屏/按键即亮；**面板始终 prepared（`bl_power=0`）**，并在主循环里每 tick 强制撤销他人写入的 `bl_power=4`、每 3s 把被关掉的连接器拉回 `dpms=On`（§2.37：`FB_BLANK_POWERDOWN` 会让 NT36532 `disable_irq`，触摸从此不再上报，是"唤醒后点不动/屏幕键盘不起/托盘不刷新"的根因）；持续黑屏达到 `~/.config/muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟，0=不自动睡眠）后自动 `systemctl suspend` 进真 `s2idle`（按电源键唤醒），睡前按 `lock_on_suspend` 调 KDE 锁屏并确认 `GetActive=true`、真实 `kscreenlocker_greet` 进程已启动且 `loginctl` `LockedHint=yes` 后再 settle 3s 才挂起（§2.22），调会话总线用 `setpriv` 而非 `runuser`（§2.23：否则新建 logind 会话会让 KWin 丢 DRM master，唤醒后黑屏/点不动）、保存亮度供唤醒恢复（§2.20/§2.22）；设置入口为应用菜单「睡眠设置」（`muyu-power-settings.py`）。开始菜单睡眠与 `systemctl suspend` 同样走真 `s2idle`；睡眠前后由 `muyu-sleep-hooks.sh`/`muyu-resume.service` 保护蓝牙/笔桥/USB 网络。hibernate 未启用 |
-| 侧边指纹 | ⛔ 不碰 | GitHub 已有 `yym108`（`userspace/muyu-fprintd`）与 `zeroHYH`（`device/fingerprint/`）两套同型号实现，均需访问 UFS RPMB / KeyMint 签发 Gatekeeper HAT；`zeroHYH` 实测会致 Slot A HyperOS 报 `-33 (KM_ERROR_INVALID_KEY_BLOB)` 无法解密 `/data`，且两系统指纹互斥、无法共存。保留 HyperOS 兜底，不做指纹 |
+| 侧边指纹 | ⛔ 不碰 | GitHub 已有 `yym108`（`userspace/muyu-fprintd`）与 `zeroHYH`（`device/fingerprint/`）两套同型号实现，均需访问 UFS RPMB / KeyMint 签发 Gatekeeper HAT；`zeroHYH` 实测会致 Slot A HyperOS 报 `-33 (KM_ERROR_INVALID_KEY_BLOB)` 无法解密 `/data`，且两系统指纹互斥、无法共存。保留 HyperOS 兜底，不做指纹；**已改用面容解锁（§2.41）** |
+| 锁屏面容解锁 | ✅ 已完成（2D，无活体） | 前置 OV32D40 走 libcamera + 4 方向 Haar + LBPH（threshold 90，本人 64–68 / 冒充 130+）→ `auth sufficient pam_exec` 挂进 `/etc/pam.d/kde`；锁屏按任意键/触屏即扫脸并自动解锁，失败 3 s 重试，密码兜底。设置入口：应用菜单「面容解锁」（`muyu-face-setup`，录入/预览/测试）。**照片/屏幕可骗过**，见 §2.41 |
 | 红外遥控 | ⚠️/❌ 未验证 | 内核/DTS 原有 IR 补丁、用户态有 `muyu-ir`，但本轮未复测；不影响日常 |
 | 屏幕键盘 | ✅ 英数可用 / ⚠️ 中文 | 已改用 KWin `--inputmethod` + Maliit（`en`,`zh-hans` 拼音）；英数、退格等正常，拼音中文候选尚未充分验证（见 §2.3） |
 | `kscreen-doctor` 稳定性 | ⚠️ | 曾在 ygf 会话下出现 `malloc_consolidate()` 崩溃/需 `QT_QPA_PLATFORM=wayland`；设置里改缩放前先备份配置 |
@@ -455,6 +501,10 @@ cat /sys/class/leds/nanosic::kbd_backlight/brightness
 setpriv --reuid=1000 --regid=1000 --clear-groups \
   env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   qdbus org.kde.screensaver /ScreenSaver GetActive
+# 面容解锁（§2.41）
+muyu-face status
+tail -n 20 /var/log/muyu-face.log
+pamtester kde ygf authenticate     # 交互式：直接敲回车即可，看是否走扫脸放行
 # 屏幕键盘（KWin + Maliit）：visible 应为 true/false，键盘图标点击即切换
 setpriv --reuid=1000 --regid=1000 --clear-groups \
   env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \

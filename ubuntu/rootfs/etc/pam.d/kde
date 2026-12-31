@@ -1,4 +1,19 @@
-auth       include      common-auth
+# PAM 配置：kde
+#
+# 2026-12-31 实测：Plasma 5.27 的锁屏 kscreenlocker_greet 用的 PAM 服务名是
+# 「kde」（journal 里是 pam_unix(kde:auth)），不是 kscreenlocker。
+#
+# 验证顺序：
+#   1. auth sufficient pam_exec.so → /usr/local/sbin/muyu-face-auth
+#      扫前置摄像头比对面容，命中即 PAM_SUCCESS，直接解锁。
+#      未录入 / 没识别 / 摄像头被占用 / 脚本出错 → 返回非 0，
+#      sufficient 的失败会被忽略，继续走下面的 common-auth 密码校验。
+#   2. @include common-auth → pam_unix 原密码流程（保持不变）。
+#
+# 注意：不要改成 requisite/required，也不要写进 common-auth，
+# 否则扫脸失败会连带拒绝密码登录。
+auth       sufficient  pam_exec.so quiet /usr/local/sbin/muyu-face-auth
+@include common-auth
 account    include      common-account
 password   include      common-password
 session    include      common-session

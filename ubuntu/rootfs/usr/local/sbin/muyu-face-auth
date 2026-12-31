@@ -1,0 +1,18 @@
+#!/bin/sh
+# pam_exec 钩子：锁屏（kscreenlocker）认证时先扫脸，命中直接放行，
+# 不命中/出错返回非 0，交给 @include common-auth 走原来的密码校验。
+#
+# pam_exec 会额外追加一个 PAM_TYPE 参数（auth），因此 muyu-face 的 auth
+# 子命令必须容忍多余位置参数。
+# 这里的失败一律视为「本次扫脸没通过」，绝不阻塞密码登录。
+LOG=/var/log/muyu-face.log
+echo "$(date '+%F %T') pam-enter user=${PAM_USER:-?} service=${PAM_SERVICE:-?} type=${PAM_TYPE:-?}" >>"$LOG"
+LIBCAMERA_LOG_LEVELS='*:ERROR' /usr/bin/python3 /usr/local/sbin/muyu-face auth --pam --timeout 4 </dev/null >>"$LOG" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then
+    # 认证通过后锁屏停在 NoPasswordUnlock 页面等一次回车。补按必须在后台：
+    # 本脚本退出、pam_exec 把 PAM_SUCCESS 交回 kscreenlocker 之后，锁屏 QML
+    # 才会切页面；同步阻塞在这里按回车会全部打空。
+    setsid /usr/bin/python3 /usr/local/lib/muyu-face/confirm.py </dev/null >>"$LOG" 2>&1 &
+fi
+exit $rc

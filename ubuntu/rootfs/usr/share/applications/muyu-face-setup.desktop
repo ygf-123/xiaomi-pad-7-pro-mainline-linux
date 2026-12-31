@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=面容解锁
+Name[en]=Face Unlock
+Comment=录入人脸并测试前置摄像头的锁屏面容解锁
+Comment[en]=Enroll your face and test front-camera face unlock for the lock screen
+Exec=/usr/local/bin/muyu-face-setup
+Icon=camera-web
+Terminal=false
+Categories=Settings;HardwareSettings;
+StartupNotify=true
