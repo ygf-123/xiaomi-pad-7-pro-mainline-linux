@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Fcitx5 输入法
+Exec=/usr/bin/fcitx5
+OnlyShowIn=KDE;
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

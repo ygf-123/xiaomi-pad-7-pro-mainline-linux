@@ -25,9 +25,14 @@ export QT_QPA_PLATFORMTHEME=kde
 export QT_ENABLE_HIGHDPI_SCALING=1
 export GDK_BACKEND=wayland
 export MOZ_ENABLE_WAYLAND=1
-# Wayland 下的屏幕键盘（Maliit）通过 text-input 协议直接和输入框通信；
-# 不再强制 fcitx 输入法模块（否则 Qt/GTK 应用绕过 Wayland 输入法，Maliit 键盘不会弹出）。
-unset QT_IM_MODULE GTK_IM_MODULE XMODIFIERS SDL_IM_MODULE
+# 物理键盘中文输入走 Fcitx5（应用级 IM 模块）：QT/GTK 应用直连 fcitx，
+# 硬件按键才能进入拼音组词（2026-12-31 起，用户要求物理键盘可输中文）。
+# 代价：Maliit 屏幕键盘无法向这些应用提交文本（它们不再绑定 Wayland
+# text-input）。KWin/锁屏本身仍剥离 IM 变量（见下方 kwin_wayland 启动行）。
+export QT_IM_MODULE=fcitx
+export GTK_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export SDL_IM_MODULE=fcitx
 if [ -d /run/systemd/system ]; then
     # Real systemd-logind owns seat0 and DRM master; keep the session ID created by pam_systemd.
     unset LIBSEAT_BACKEND SEATD_SOCK
@@ -236,7 +241,11 @@ echo "Xwayland display=$DISPLAY" >>/tmp/start-plasma.log
 # Export environment to D-Bus activation so kded5/plasmashell/plugins inherit it.
 dbus-update-activation-environment --all >/dev/null 2>&1 || true
 
-# 屏幕键盘使用 Maliit 拼音输入（见 --inputmethod），不再启动 Fcitx5，避免输入法冲突和 Wayland 诊断弹窗。
+# 物理键盘中文输入使用 Fcitx5（应用级 IM 模块）；Maliit 仍作为 KWin 屏幕键盘
+# 后端（--inputmethod）服务于 Wayland text-input 应用。
+if ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    setsid /usr/bin/fcitx5 -d >/tmp/fcitx5.log 2>&1 &
+fi
 
 
 # Start kded5 and plasmashell directly (no ksmserver/session restore complexity).

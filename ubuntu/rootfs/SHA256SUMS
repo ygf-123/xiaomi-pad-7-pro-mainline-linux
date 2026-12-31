@@ -38,8 +38,13 @@ b67455c70a2559fbb6872949974c79503f9005ec44fd99ea2ca1f8ae47fe4d09 *./etc/udev/rul
 4493459a1fc94b0666608c95b0b6bbde79b7d6a3da69e80b7c1ac55391bf2af5 *./etc/udev/rules.d/99-xiaomi-focus-pen.rules
 56272ae53ab0594aea35f11b4796a260ce4dc894aa72b68260ff7a72bd70cf5b *./etc/udhcpc/default.script
 9351656ad2637e0ba068c0259388079e65f74ad998d9ff853882876f476efa52 *./etc/udhcpd.conf
+256f677f48cabdf1dbfd6b3d5e45fcbf1651312bc3c151c32f91ee3e8555b3a2 *./home/ygf/.config/autostart/muyu-fcitx5.desktop
 607f0f070288fa46be96be95536817dbb2e9e72b77cbb66b4290e6d61b921348 *./home/ygf/.config/autostart/muyu-pen-ui.desktop
+24ea9c28b10875ddeec089ffd3e28126e96b6754d4caf74ef98d355da0e5b235 *./home/ygf/.config/environment.d/10-fcitx-im.conf
+a3493b6bb36b53e771c4516e1fd9cb5264dfa8d53f79ecf931bdc60916315732 *./home/ygf/.config/fcitx5/config
+30e80b6d3c6b61b90bebe3c6dc6a25bfc667f8e8960c3a105c528d335beaf9fb *./home/ygf/.config/fcitx5/profile
 45ca824a921b187c2c12eda102d9b469b0bdb82e2e786b835f500568ca920d9d *./home/ygf/.config/kdedrc
+18a0c00b4fe890114a6b022d43754c0dc986aefd1814264f702cf923b417c320 *./home/ygf/.config/kwinrc
 3fb9746ef0da3499f69a0d2b4648ab2d05b0ef6ff798ff8e10b0993f231f6074 *./home/ygf/.config/kwinrulesrc
 22d1b9175550c87a06447b35b51972594c7b0178cd6454d7c893077fda5a0850 *./home/ygf/.config/muyu-pen-keys.conf
 5abfe2b42612fe0b0c4028ef6f0c28fe78c150250b8210072387967bd790146e *./home/ygf/.config/muyu-power.conf
@@ -92,7 +97,7 @@ efd4784f5dafd1959111d7eaca361f3ce94bc66885eaa84b94b49b5bacf953ca *./usr/local/sb
 0c6f6046ab5968aef79cf66d9f461bb5f51baaab295e5607e99af155a7e0a5ba *./usr/local/sbin/poweroff
 1f60b88fb1ba34b841bdc86cc948e854b08ec49393bdf784e11fdb9cb32aac11 *./usr/local/sbin/reboot
 046a2b8322d19612ebfe63462b9df9bdd640b8c9babc42426a8347b06161399f *./usr/local/sbin/setup-audio
-50018e7c4e0c06a0e83946108db4e67a78c25a13acf86eede4f7ff135b26159f *./usr/local/sbin/start-plasma
+ef21a9539698f61c37a0da4e814af422d9c3aa468078bb258801c0713c99b91d *./usr/local/sbin/start-plasma
 414077f9b2517d799dfa9f091450b9c2267c9d9109a17ffced3e60e0dab605ec *./usr/local/sbin/switch-desktop
 4a1848add41e36a5ac1bd57c5c705df7dc38443573a925bd437ce6e6abbde9e1 *./usr/local/share/muyu-audio/50-muyu-q6apm.conf
 443833397b5d312f0d8b424966acac3cda9540aa695a2555159cf415f0a57900 *./usr/local/share/muyu/tray-dnd/ExpandedRepresentation.qml

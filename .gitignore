@@ -51,4 +51,5 @@ docs/device-info/*.gz
 # Ubuntu 24.04 adaptation deliverables (explicitly tracked despite *.img / *.tar.gz above)
 !ubuntu/images/boot_kbd2.img
 !ubuntu/images/boot_stable_21.img
+!ubuntu/images/boot_host1.img
 !ubuntu/images/ubuntu-muyu-rootfs.tar.gz

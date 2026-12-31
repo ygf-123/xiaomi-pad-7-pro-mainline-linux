@@ -277,6 +277,13 @@
 - **验证**：手动 unbind 模拟故障 → 看门狗约 70s 内自动重绑，`kb status st=0x23`、键盘/触摸板 HID 恢复、devauth 已换绑新设备节点（11:09:43 rebinding → 11:09:52 recovered）。
 - **同步**：仓库新增 `usr/local/bin/muyu-kbd-watchdog.sh`、`etc/systemd/system/muyu-kbd-watchdog.service`，rootfs 共 115 个文件。
 
+### 2.28 物理键盘中文输入 + 触控板点按 + 托盘重叠 + USB 主机模式（2026-12-31）
+
+- **中文输入（fcitx5）**：之前会话为了保住 Maliit 屏幕键盘，在 `start-plasma` 里 unset 了 `QT_IM_MODULE/GTK_IM_MODULE/XMODIFIERS`，应用不挂输入法，物理键盘无法输中文；fcitx5 虽装好且有 autostart 项但从未运行。本次改为：`start-plasma` 导出 fcitx IM 变量（KWin/锁屏仍剥离），会话内拉起 `fcitx5`，新增 `~/.config/environment.d/10-fcitx-im.conf` + `~/.config/autostart/muyu-fcitx5.desktop`；fcitx5 profile 默认输入法设为 `pinyin`（原 `DefaultIM=keyboard-us`），`config` 开 `PreeditEnabledByDefault=True`（内联预编辑），`ShareInputState=All`。实测 kate 中注入 `nihao` 出候选词窗口（1.你好…），空格上屏「你好」；托盘出现 fcitx5 键盘图标（输入法状态）。**代价**：QT/GTK 应用改用 fcitx 输入上下文后不再绑定 Wayland text-input，Maliit 屏幕键盘无法向这些应用提交文本（屏幕键盘还会弹出但打不进字）。
+- **触控板点按**：`kwinrc` 增加 `[Libinput][Devices][Xiaomi Touchpad] TapToClick/TapAndDrag/TapDragDrag=true`（Plasma Wayland 由 KWin 管输入设备，kwinrc 是正确位置；KWin 在设备 add 时读取，重绑一次生效）。
+- **托盘图标重叠**：笔电量图标（SNI `org.kde.muyu.PenTray`）与另一图标叠画，为多次杀进程后 plasmashell 托盘模型残留；重启 plasmashell 后恢复（未复现则无需处理，复现可重启面板）。
+- **USB Type-C 主机模式**：`/sys/class/typec/port0` data_role 固定 device、`/sys/bus/usb` 为空 → 设备树 `usb@a600000` 写死 `dr_mode="peripheral"`，dwc3 只注册了 UDC（gadget），主机栈从未初始化。修复：从 `boot_stable_21.img` payload 提取 DTB（Image 后 + payload 末尾两份），`dtc` 反编译改 `dr_mode="otg"` + `usb-role-switch` + `role-switch-default-mode="peripheral"` 后重编译，两处 DTB 原位替换，用 `ubuntu/tools/make_bootimg.py` 重打包为 `ubuntu/images/boot_host1.img`（sha256 `b277801b3036cbbc343f28dfa75f62abcf77eca632b5156646eddc82224a19ea`）。刷入后预期出现 `/sys/class/usb_role_switch/`，可手动/由 typec 栈切 host；**尚未刷写验证**（需重启平板）。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
