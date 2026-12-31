@@ -362,6 +362,20 @@
 - **跳位修复**：`n_fingers()`/`centroid()` 只统计已同时拿到 X/Y 的 slot；每次新接触和抬手都重置 `last_pointer`/`last_centroid`/`ptr_acc`，新接触首帧只建基线不输出；`move_pointer(allow_emit=...)` 每帧更新基线但仅在超过轻点阈值后输出，且丢弃单帧 >400 ABS 单位（约 12 mm）的异常位移；swipe 模式下手指数量变化造成的质心突跳同样丢弃。`pointer_speed=0.28`、flat 加速曲线不变。
 - **验证**：原有 10 项手势单元测试全通过；新增 7 项跳位回归测试（异地新接触、未定位 slot、异常大帧、手指数量变化等）全通过；`muyu-touchpad.service` 重启后重新 grab `event6` 且 `KWin pointer accel profile -> flat (event12)`；`org.kde.LogoutPrompt`/`org.kde.Shutdown` 均由 helper 持有并可用 `busctl introspect` 看到全部方法；桌面截图正常、`systemctl --failed` 为 0。重启动作未实机触发（避免打断用户），但 `CanReboot=yes` 且 `(b)` 参数调用形式已验证。
 
+### 2.37 睡眠/唤醒后屏幕半死不活（触摸/屏幕键盘/托盘全失效）根因与硬保证（2026-12-31）
+
+- **现象**：从睡眠或长时间息屏唤醒后，锁屏密码框点不动、屏幕键盘（Maliit）不起、开始菜单文字发灰看不清、托盘电量图标消失；`ssh` 进去系统仍在跑（`kwin_wayland`/`plasmashell` 都活着，D-Bus `Ping` 也通），但画面不再更新。
+- **根因（§2.11 的老问题复活，这次带实测证据）**：面板被置为 `FB_BLANK_POWERDOWN`（`/sys/class/backlight/ktz8866-backlight/bl_power=4`，同时 `card0-DSI-1/dpms=Off`）。DRM panel `unprepare` 触发 `novatek-nt36532-spi` 的 `drm_panel_follower` 回调，`disable_irq(spi->irq)` —— **触摸屏彻底不再上报事件**，于是"摸屏唤醒"永远不会被触发；而 `pwrkey-daemon` 只写 `brightness`，即便写了也因为在 `bl_power=4` 期间写亮度会再次 latch 成 powerdown，形成死锁。实测现场：`bl=0 bl_power=4 dpms=Off`，注入 uinput 鼠标也无 `fps`；写入 `bl_power=0` + `kscreen-doctor --dpms on` 后 `dpms=On`、`fps` 恢复。
+- **修复（硬保证，不依赖"谁来关的"）**：
+  - `usr/local/bin/pwrkey-daemon.py`
+    - 写顺序改为 **先亮度、最后 `bl_power=0`**；`blank_all()`/`unblank_all()` 都保证面板始终 prepared，息屏只降亮度、不断电，触摸 IRQ 始终活着。
+    - 主循环每 tick 检查 `bl_power`：一旦有人写成 `4`，立即改回 `0`（不再等输入，因为等待输入在触摸 IRQ 死后不可能发生）。
+    - 每 3 s 检查连接器 `dpms`：若不是息屏态却为 `Off`，用 `setpriv`（**不要** `runuser`，会新建 logind 会话抢 DRM master）跑 `kscreen-doctor --dpms on` 并记日志。
+    - 空闲熄屏阈值 `IDLE_SEC` 60 s → **180 s**，减少"看着看着就黑"的误判。
+  - `usr/local/sbin/muyu-sleep-hooks.sh` `post`：恢复顺序改成亮度 → `bl_power=0` → 若 `dpms=Off` 则补一次 `kscreen-doctor --dpms on`。
+- **验证**（设备实测）：① 按键唤醒 → `bl=500 bl_power=0 dpms=On`；② 手动把 `bl_power` 写成 `4` → 2 s 内自动回到 `0`、`dpms=On`（日志 `connector Off while active -> forcing DPMS on`）；③ `kscreen-doctor --dpms off` → 3 s 内被拉回 `On`；④ 唤醒后 `Novatek NT36532 Touchscreen` 在 KWin 中 `enabled=true`、`ID_SEAT=seat0`，12 个输入设备齐全，`/sys/kernel/debug/dri/0/crtc-0/status` 有 `fps>0`；⑤ 亮度设为 900（`dpms=On`），桌面恢复可见。
+- **遗留**：KWin `ScreenShot2.CaptureActiveScreen` 在本会话偶发 25 s 超时（`Compositor active=true`、`kscreen-doctor` 正常），暂不影响使用；诊断优先看 `bl_power`/`dpms`/`fps` 三项，别再靠截图判断"画面是否冻结"。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -370,7 +384,7 @@
 | 触摸屏重复输入 | ✅ 已修复 | 内核补丁 0042（空白帧保持触点），`boot_touchfix.img` 已刷入 `/dev/sde39` 并重启生效（`uname -a` = `#5`）；见 §2.9 |
 | 原装磁吸键盘 / 手写笔 | ✅ 吸附充电 + 自动连接 + 弹窗/托盘已闭环 | 键盘 0041 修复仍在镜像里，待带键盘复测；焦点笔磁吸检测与 Qi 反充已实测正常（§2.18），笔的 BLE MAC 已从安卓配对记录取得并写入设备本地 `/etc/muyu/pen_mac`（不入库），实测断开后触发吸附/手动事件 2s 内自动重连 L2CAP ATT；吸附弹窗 + 隐藏托盘电量图标见 §2.19；笔尖压感/侧键数值待用户实际书写复测 |
 | 合盖事件细分 | ⚠️ 部分 | 已确认保护壳/键盘盖合盖触发 `SW_LID`（code=0）；键盘 360° 反折触发 `SW_TABLET_MODE`（code=1）只记日志，未做平板模式逻辑 |
-| 息屏 / 睡眠 / 休眠 | ✅ 分级睡眠（摸屏即亮 + 久置真睡，时长/锁屏可设置，唤醒亮屏并锁屏） | `pwrkey-daemon` 空闲 60s/合盖只写背光（`brightness=0`），摸屏/按键即亮；持续黑屏达到 `~/.config/muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟，0=不自动睡眠）后自动 `systemctl suspend` 进真 `s2idle`（按电源键唤醒），睡前按 `lock_on_suspend` 调 KDE 锁屏并确认 `GetActive=true`、真实 `kscreenlocker_greet` 进程已启动且 `loginctl` `LockedHint=yes` 后再 settle 3s 才挂起（§2.22），调会话总线用 `setpriv` 而非 `runuser`（§2.23：否则新建 logind 会话会让 KWin 丢 DRM master，唤醒后黑屏/点不动）、保存亮度供唤醒恢复（§2.20/§2.22）；设置入口为应用菜单「睡眠设置」（`muyu-power-settings.py`）。开始菜单睡眠与 `systemctl suspend` 同样走真 `s2idle`；睡眠前后由 `muyu-sleep-hooks.sh`/`muyu-resume.service` 保护蓝牙/笔桥/USB 网络。hibernate 未启用 |
+| 息屏 / 睡眠 / 休眠 | ✅ 分级睡眠（摸屏即亮 + 久置真睡，时长/锁屏可设置，唤醒亮屏并锁屏） | `pwrkey-daemon` 空闲 180s/合盖只写背光（`brightness=0`），摸屏/按键即亮；**面板始终 prepared（`bl_power=0`）**，并在主循环里每 tick 强制撤销他人写入的 `bl_power=4`、每 3s 把被关掉的连接器拉回 `dpms=On`（§2.37：`FB_BLANK_POWERDOWN` 会让 NT36532 `disable_irq`，触摸从此不再上报，是"唤醒后点不动/屏幕键盘不起/托盘不刷新"的根因）；持续黑屏达到 `~/.config/muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟，0=不自动睡眠）后自动 `systemctl suspend` 进真 `s2idle`（按电源键唤醒），睡前按 `lock_on_suspend` 调 KDE 锁屏并确认 `GetActive=true`、真实 `kscreenlocker_greet` 进程已启动且 `loginctl` `LockedHint=yes` 后再 settle 3s 才挂起（§2.22），调会话总线用 `setpriv` 而非 `runuser`（§2.23：否则新建 logind 会话会让 KWin 丢 DRM master，唤醒后黑屏/点不动）、保存亮度供唤醒恢复（§2.20/§2.22）；设置入口为应用菜单「睡眠设置」（`muyu-power-settings.py`）。开始菜单睡眠与 `systemctl suspend` 同样走真 `s2idle`；睡眠前后由 `muyu-sleep-hooks.sh`/`muyu-resume.service` 保护蓝牙/笔桥/USB 网络。hibernate 未启用 |
 | 侧边指纹 | ⛔ 不碰 | GitHub 已有 `yym108`（`userspace/muyu-fprintd`）与 `zeroHYH`（`device/fingerprint/`）两套同型号实现，均需访问 UFS RPMB / KeyMint 签发 Gatekeeper HAT；`zeroHYH` 实测会致 Slot A HyperOS 报 `-33 (KM_ERROR_INVALID_KEY_BLOB)` 无法解密 `/data`，且两系统指纹互斥、无法共存。保留 HyperOS 兜底，不做指纹 |
 | 红外遥控 | ⚠️/❌ 未验证 | 内核/DTS 原有 IR 补丁、用户态有 `muyu-ir`，但本轮未复测；不影响日常 |
 | 屏幕键盘 | ✅ 英数可用 / ⚠️ 中文 | 已改用 KWin `--inputmethod` + Maliit（`en`,`zh-hans` 拼音）；英数、退格等正常，拼音中文候选尚未充分验证（见 §2.3） |
@@ -399,10 +413,13 @@ ps -eo args | grep -E '[x]iaomi_devauth|[m]uyu-kbd-auth'
 cat /sys/class/backlight/ktz8866-backlight/brightness
 cat /sys/class/leds/nanosic::kbd_backlight/brightness
 # 锁屏 / 桌面
-runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+# 注意：诊断统一用 setpriv（runuser/su 会新建 logind 会话，可能让 KWin 丢 DRM master）
+setpriv --reuid=1000 --regid=1000 --clear-groups \
+  env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   qdbus org.kde.screensaver /ScreenSaver GetActive
 # 屏幕键盘（KWin + Maliit）：visible 应为 true/false，键盘图标点击即切换
-runuser -u ygf -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+setpriv --reuid=1000 --regid=1000 --clear-groups \
+  env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   qdbus org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Get org.kde.kwin.VirtualKeyboard visible
 ps -eo args | grep -E '[m]aliit-keyboard|[k]win_wayland'
 # 触摸屏（0042 后一次按压应只有一个 tracking id 周期）
@@ -411,7 +428,9 @@ evtest /dev/input/event2
 nmcli -t -f NAME,TYPE,DEVICE,ACTIVE connection show --active
 hostname -I
 # 缩放
-runuser -u ygf -- env XDG_RUNTIME_DIR=/run/user/1000 QT_QPA_PLATFORM=wayland kscreen-doctor -j | grep -i scale
+setpriv --reuid=1000 --regid=1000 --clear-groups env XDG_RUNTIME_DIR=/run/user/1000 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus WAYLAND_DISPLAY=wayland-0 \
+  QT_QPA_PLATFORM=wayland kscreen-doctor -j | grep -i scale
 # 电源/合盖日志
 tail -n 20 /tmp/pwrkey-lid.log /tmp/pwrkey-lock.log /tmp/muyu-lock-on-boot.log
 ```

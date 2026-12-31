@@ -48,15 +48,34 @@ case "${1:-}" in
     post)
         # Restore backlight synchronously before background recovery: s2idle
         # wake may consume the power key event before pwrkey-daemon sees it.
+        #
+        # Order matters: write brightness first and bl_power=0 last.  Writing
+        # brightness while the backlight is still latched in FB_BLANK_POWERDOWN
+        # re-blanks the panel, and a powerdown panel (bl_power=4) unprepares the
+        # DRM panel -> the NT36532 panel_follower disables the touchscreen SPI
+        # IRQ, so nothing on screen can wake the tablet again (observed 2026-12-31:
+        # after wake the lock screen ignored touch, on-screen keyboard, and the
+        # tray/launcher stopped repainting).
         if [ -r /run/muyu-fake-sleep-bl ]; then
             BL=$(cat /run/muyu-fake-sleep-bl)
             [ "${BL:-0}" -gt 0 ] 2>/dev/null || BL=500
-            for p in /sys/class/backlight/*/bl_power; do
-                echo 0 > "$p" 2>/dev/null || true
-            done
             for b in /sys/class/backlight/*/brightness; do
                 echo "$BL" > "$b" 2>/dev/null || true
             done
+            for p in /sys/class/backlight/*/bl_power; do
+                echo 0 > "$p" 2>/dev/null || true
+            done
+            # Make sure the connector is really On (KWin may still consider it
+            # blanked); a single kscreen-doctor call is enough, failures are
+            # non-fatal because pwrkey-daemon enforces this every tick anyway.
+            if grep -q Off /sys/class/drm/card0/card0-DSI-1/dpms 2>/dev/null; then
+                setpriv --reuid=1000 --regid=1000 --clear-groups --bounding-set=-all \
+                    env HOME=/home/ygf USER=ygf LOGNAME=ygf \
+                    XDG_RUNTIME_DIR=/run/user/1000 \
+                    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+                    WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 QT_QPA_PLATFORM=wayland \
+                    /usr/bin/kscreen-doctor --dpms on >/dev/null 2>&1 || true
+            fi
         fi
         # Run synchronously inside muyu-resume.service (own cgroup: systemd-suspend
         # cleanup cannot kill this worker).

@@ -22,6 +22,9 @@ if [ -n "$(pgrep -u ygf -f "$AGENT" 2>/dev/null)" ]; then
     pkill -u ygf -f "$AGENT" 2>/dev/null || true
     sleep 0.5
 fi
+# fs.protected_regular blocks root from re-opening a ygf-owned log in /tmp
+# ("Permission denied" after a desktop restart); unlink it first.
+rm -f /tmp/polkit-kde-agent.log 2>/dev/null
 runuser -u ygf -- env HOME=/home/ygf USER=ygf LOGNAME=ygf \
     XDG_RUNTIME_DIR=/run/user/1000 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \

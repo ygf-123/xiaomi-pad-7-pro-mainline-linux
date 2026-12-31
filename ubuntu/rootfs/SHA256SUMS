@@ -78,7 +78,7 @@ c5c8783144e18e7908db33ef167f0634afd1dcd0809a4e553f69a1bca015b979 *./usr/local/bi
 7e8cc88b5068f3cea3438b48c995dd6dceab7e7a140e6dc930020656c3dc2f02 *./usr/local/bin/muyu-touchpad-settings.py
 2c439b10054ff0efd6d13050701a07d8bfc20753ebba010efac19ce96859a3ce *./usr/local/bin/muyu-touchpad.py
 dde5fbc087dc04ba11c3fa3dfa0bf04562f090c29e894c94112251ea45350f98 *./usr/local/bin/muyu-tray-order.py
-f3276ef62dd9705c01865adeb945c739ba0675186d6b32be7765b94d9cfaa2ba *./usr/local/bin/pwrkey-daemon.py
+457e77869867c8fb1da530861987abc9db282c5ebc19b8c06b53b5f65210f449 *./usr/local/bin/pwrkey-daemon.py
 14e5e40ef0f9df1d3c8767e5b884036bc57e9f9521be4c5d28de795a01f0f1b9 *./usr/local/bin/run-browser
 2819e39417d5db749df1a339e425bedee49bc8a6282a315f4c97411e693bb765 *./usr/local/bin/run-edit
 99f69a69a299e0e93aaa497b67347142b2a4b96bed1c23c96e415b144e7ab335 *./usr/local/bin/run-files
@@ -104,8 +104,8 @@ eeb9e2c0b222c1e5b9ee01f043efbf92c9de34f443432eba34c3ec03a5fcacd9 *./usr/local/sb
 e8d65fbff93cf3fb3c2ed2836e14e7e508be66b4ecd3b35f9f85e7764d592062 *./usr/local/sbin/muyu-net-systemd.sh
 b420e8958f0f5ad11b5b849a0b85dfc3d15a259d620c6e3cf82ddce8c8cd08d0 *./usr/local/sbin/muyu-plasma-postsetup
 34da62f5f09a8a2cdb54a5028c8a0402ba2c3bd140543a740d8583681b06ad28 *./usr/local/sbin/muyu-power-action.sh
-8d988a13df9c558125d110e3d1f6a8a2d24f61cd7ca48262aab095176effb1e2 *./usr/local/sbin/muyu-sleep-hooks.sh
-5243cab7d6b8d1e66838e1bea2c0bc47f48aaabd2a27c60a3ab261a742782df2 *./usr/local/sbin/muyu-start-polkit-agent.sh
+1141cde6dcc37779493ea3d0c0e2742802a8f89e291b6d9718a25d93291fe860 *./usr/local/sbin/muyu-sleep-hooks.sh
+89610da18a3e1d0d09dca7c28c2cd1467071ac6ba4b0e9f656bc041553a46eda *./usr/local/sbin/muyu-start-polkit-agent.sh
 af6d39495e8f6f2f36186c425b388bd678eef81be9b46543378c78637d4d9bd0 *./usr/local/sbin/muyu-tray-dnd.sh
 dec5fa1cd31e66d4e882081eb4b87d6d926b723c9658a58073e6f75a27f13ded *./usr/local/sbin/muyu-vkbd-guard.py
 efd4784f5dafd1959111d7eaca361f3ce94bc66885eaa84b94b49b5bacf953ca *./usr/local/sbin/muyu-wifi-watchdog.py

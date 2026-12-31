@@ -37,10 +37,15 @@ BL_POWER_PATHS = [
     "/sys/class/backlight/ktz8866-backlight/bl_power",
     "/sys/class/backlight/ktz8866-backlight-sec/bl_power",
 ]
+# DRM connector DPMS state: "Off" means the panel was unprepared, which on
+# this board also kills the NT36532 touchscreen SPI IRQ (no wake possible).
+DPMS_PATHS = [
+    "/sys/class/drm/card0/card0-DSI-1/dpms",
+]
 DEFAULT_BL = 500
 KBD_BL_PATH = "/sys/class/leds/nanosic::kbd_backlight/brightness"
 DEFAULT_KBD_BL = 50
-IDLE_SEC = 60
+IDLE_SEC = 180
 DEFAULT_SUSPEND_MIN = 5
 AUTO_SUSPEND_SEC = DEFAULT_SUSPEND_MIN * 60
 AUTO_SUSPEND_CONF = "/run/muyu-auto-suspend-sec"
@@ -136,14 +141,53 @@ def set_kbd_bl(v):
         pass
 
 
-def blank_all():
-    """Turn off both screen backlights and the magnetic keyboard backlight."""
-    set_bl(0)
-    set_kbd_bl(0)
+def read_bl_power():
+    vals = []
+    for p in BL_POWER_PATHS:
+        try:
+            vals.append(int(open(p).read().strip()))
+        except Exception:
+            vals.append(0)
+    return vals
 
 
-def restore_dpms_on():
-    """Undo FB_BLANK_POWERDOWN (4) if another component blanked the panel via DPMS."""
+def read_dpms():
+    """Connector DPMS state as seen by the kernel ("On"/"Off"/"")."""
+    for p in DPMS_PATHS:
+        try:
+            return open(p).read().strip()
+        except Exception:
+            pass
+    return ""
+
+
+def session_env():
+    """Environment for a command that must talk to the ygf KWin session."""
+    return ["/usr/bin/setpriv", "--reuid=1000", "--regid=1000",
+            "--clear-groups", "--bounding-set=-all", "/usr/bin/env",
+            "HOME=/home/ygf", "USER=ygf", "LOGNAME=ygf",
+            "XDG_RUNTIME_DIR=/run/user/1000",
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+            "WAYLAND_DISPLAY=wayland-0", "DISPLAY=:0",
+            "QT_QPA_PLATFORM=wayland"]
+
+
+def force_dpms_on(timeout=8):
+    """Ask KWin to enable the output again (kicks the panel back into life)."""
+    if not os.path.exists("/run/user/1000/bus"):
+        return False
+    try:
+        r = subprocess.run(session_env() + ["/usr/bin/kscreen-doctor", "--dpms", "on"],
+                           capture_output=True, timeout=timeout)
+        log_autosuspend("force_dpms_on rc=%d" % r.returncode)
+        return r.returncode == 0
+    except Exception as exc:
+        log_autosuspend("force_dpms_on failed: %r" % (exc,))
+        return False
+
+
+def _panel_power_up():
+    """Keep the panel prepared (bl_power=0) so the touchscreen IRQ stays alive."""
     for p in BL_POWER_PATHS:
         try:
             if open(p).read().strip() != "0":
@@ -152,10 +196,39 @@ def restore_dpms_on():
             pass
 
 
+def restore_dpms_on():
+    """Undo FB_BLANK_POWERDOWN (4) if another component blanked the panel via DPMS.
+
+    CRITICAL: with bl_power=4 the DRM panel is unprepared, and the NT36532
+    drm_panel_follower then disables its SPI IRQ.  Touch events can never
+    arrive while the panel is in that state, so a screen that "will not wake
+    up" (touch dead, on-screen keyboard dead, launcher/battery not repainted)
+    is almost always this.  Brightness must be written before bl_power=0:
+    setting brightness while the backlight is latched in powerdown re-blanks
+    the panel, which is why unblank_all() orders the writes this way.
+    """
+    _panel_power_up()
+    if read_dpms().lower() == "off":
+        force_dpms_on()
+
+
+def blank_all():
+    """Turn off both screen backlights and the magnetic keyboard backlight.
+
+    Only brightness is written: the panel stays prepared (bl_power=0) so the
+    touchscreen IRQ remains enabled and any touch can wake the device again.
+    """
+    set_bl(0)
+    set_kbd_bl(0)
+    _panel_power_up()
+
+
 def unblank_all(bl_val, kbd_val):
-    restore_dpms_on()
     set_bl(bl_val)
     set_kbd_bl(kbd_val)
+    _panel_power_up()
+    if read_dpms().lower() == "off":
+        force_dpms_on()
 
 
 def _screensaver_dbus(*args, timeout=5):
@@ -383,6 +456,7 @@ def main():
     blank_since = None if not off else time.monotonic()
     last_suspend_try = 0.0
     last_conf_logged = None
+    last_dpms_check = 0.0
     fds = {}
 
     while True:
@@ -417,6 +491,22 @@ def main():
                     kbd_last = kcur
             else:
                 off = True
+
+        # Nobody may leave the panel in FB_BLANK_POWERDOWN: that unprepares
+        # the DRM panel, which disables the NT36532 SPI IRQ and makes the
+        # touchscreen unable to wake the device (see restore_dpms_on).  Undo
+        # such a blank as soon as it appears, without waiting for input.
+        if read_bl_power() != [0, 0]:
+            _panel_power_up()
+
+        # Same for the connector itself: if KWin/PowerDevil left the output
+        # "Off" while we are not blanked, turn it back on.  Rate limited, a
+        # kscreen-doctor round trip costs a few ms.
+        if now - last_dpms_check >= 3.0:
+            last_dpms_check = now
+            if not off and read_dpms().lower() == "off":
+                log_autosuspend("connector Off while active -> forcing DPMS on")
+                force_dpms_on()
 
         try:
             r, _, _ = select.select(list(fds.keys()), [], [], 0.5)
