@@ -43,7 +43,7 @@
 | 音频外放 | 四扬声器 AW88261 + AudioReach | `QUINARY_MI2S_RX`，PipeWire + WirePlumber + UCM2，`muyu-audio-server` |
 | 电源管理 | `pwrkey-daemon.py` + `muyu-power-settings.py` | 60 秒无输入关背光（摸屏/按键即亮）；黑屏达 `muyu-power.conf` 的 `auto_suspend_minutes`（默认 5 分钟）自动进真 `s2idle`，睡前按 `lock_on_suspend` 调 KDE 锁屏并等真实 greeter + `LockedHint=yes` + settle 3s 才挂起（用 `setpriv` 调会话总线，避免 `runuser` 新建会话导致 KWin 丢 DRM master 黑屏）；睡眠前后钩子保护蓝牙/笔桥/USB 网络；KDE 菜单睡眠与 `systemctl suspend` 同样走真 `s2idle` |
 | 屏幕键盘 | KWin `--inputmethod` + Maliit 2.3.1 | 英文/数字/退格正常，预置 `en`、`zh-hans`；任务栏图标 `run-kbd` 切换；接物理键盘时自动抑制弹出（`muyu-vkbd-guard`） |
-| USB-C / 维护通道 | QMP PHY + WCD9395 USBSS | USB NCM 网卡（SSH 生命线）、`ttyGS0` 串口；睡眠唤醒后钩子自动恢复 `usb0`；**主机模式**：插入 U 盘等设备时自动切换为主机并供电（exFAT/FAT32 可挂载），拔掉后插回电脑线自动恢复 USB 网络（补丁 0045 + `CONFIG_USB_DWC3_DUAL_ROLE`） |
+| USB-C / 维护通道 | QMP PHY + WCD9395 USBSS | USB NCM 网卡（SSH 生命线）、`ttyGS0` 串口；睡眠唤醒后钩子自动恢复 `usb0`；**主机模式**：插入 U 盘等设备时自动切换为主机并供电（exFAT/FAT32 可挂载），拔掉后插回电脑线自动恢复 USB 网络（补丁 0045 + `CONFIG_USB_DWC3_DUAL_ROLE`）；Dolphin 打开 U 盘需 polkit 规则 `50-muyu-udisks.rules`（§2.31） |
 | 桌面体验 | KDE Plasma 5.27 + 自定义 | 中文界面、开始菜单关机/重启/睡眠/睡眠设置/笔键设置、Windows 式托盘（SNI + 拖拽排序/隐藏，`muyu-tray-dnd`）、时间日期在最右、QQ 托盘图标正常（`statusnotifierwatcher`） |
 | 双系统切换 | Slot A ↔ Slot B | HyperOS 4.0.4.0 侧 Magisk 31.1 + 「切换Linux」磁贴；Ubuntu 侧 `muyu-reboot-android-gui` / `boot-android` |
 | 系统维护 | systemd PID 1 + 自定义服务 | 冷启动 0 failed units；apt 直连阿里云/华为云源、Chrome 官方源、snapd 屏蔽；`muyu-timesync` 恢复时钟 |

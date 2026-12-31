@@ -311,6 +311,15 @@ PYEOF
     done
 ) &
 
+# Polkit authentication agent for privileged desktop actions (mounting removable
+# media, power settings, etc.). Plasma's normal autostart does not run here since
+# start-plasma launches KWin directly; launched inside the session cgroup so polkit
+# sees caller/subject as the same user.
+if ! pgrep -f '^/usr/lib/aarch64-linux-gnu/libexec/polkit-kde-authentication-agent-1' >/dev/null 2>&1; then
+    setsid /usr/lib/aarch64-linux-gnu/libexec/polkit-kde-authentication-agent-1 \
+        </dev/null >/tmp/polkit-kde-agent.log 2>&1 &
+fi
+
 # Hermes gateway auto-start + keepalive without systemd.
 if ! pgrep -f "^/bin/bash /usr/local/sbin/muyu-hermes-autostart.sh$" >/dev/null 2>&1; then
     setsid /usr/local/sbin/muyu-hermes-autostart.sh </dev/null >/dev/null 2>&1 &

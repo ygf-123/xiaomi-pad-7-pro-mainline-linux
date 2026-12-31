@@ -1,0 +1,10 @@
+// muyu: allow desktop user to mount/unmount removable media via udisks2 even
+// though the Plasma session started by switch-desktop is marked "closing" by logind
+// (leader is runuser, which exits). Without this, Dolphin cannot open USB drives:
+// "Polkit authentication system unavailable / Not authorized to perform operation".
+polkit.addRule(function(action, subject) {
+    if (subject.user === "ygf" &&
+        action.id === "org.freedesktop.udisks2.filesystem-mount") {
+        return polkit.Result.YES;
+    }
+});

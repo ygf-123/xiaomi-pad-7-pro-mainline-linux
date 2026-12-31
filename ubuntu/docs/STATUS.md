@@ -304,6 +304,15 @@
 - **产物**：`kernel/patches/0045-*.patch`、`kernel/muyu_slim.config`（DWC3 DUAL_ROLE + EXFAT）、`ubuntu/images/boot_usbhost_27.img`；平板上源码树 `/root/kernel-build/linux-7.4` 已含同样改动，备份在 `/root/kernel-build/*.bak-usbhost` 与 `/root/kernel-build/usbhost/`。
 - **未做**：拔出 U 盘时若仍在读写，依赖用户安全弹出；桌面自动挂载弹窗未专门验证（udisks2 可正常挂载）。
 
+### 2.31 文件管理器打不开 U 盘（polkit 授权修复，2026-12-31）
+
+- **现象**：Dolphin 点「主文件夹 / 可移动设备 ygf」报错「访问'ygf'时发生错误，系统返回信息：无法为此操作请求身份验证。Polikit 身份验证系统不可用。: Not authorized to perform operation」，内容区「加载已取消」；USB 主机模式与 exFAT 挂载本身正常（root 下 `udisksctl mount` 可挂载并读取）。
+- **根因**：`switch-desktop` 用 `runuser` 拉起 `start-plasma`，会话 leader（PID 988）退出后 logind 把会话标为 `State=closing`（`Active=yes`），polkit 因此按非活跃会话处理，`org.freedesktop.udisks2.filesystem-mount`（默认 `allow_active=yes`）退化为需要管理员认证；而 `start-plasma` 直接启动 KWin，绕过了 KDE 正常 autostart，`polkit-kde-authentication-agent-1` 没有运行，认证直接失败。
+- **修复**：
+  1. 新增 `ubuntu/rootfs/etc/polkit-1/rules.d/50-muyu-udisks.rules`：允许 `ygf` 执行 `org.freedesktop.udisks2.filesystem-mount`（只放开可移动设备挂载，不放开 `filesystem-mount-system` 等内部盘动作），`systemctl restart polkit` 生效。
+  2. `start-plasma` 增加 `polkit-kde-authentication-agent-1` 拉起块（在会话 cgroup 内运行，polkit 才认为 caller 与 subject 同用户；注意进程名被截断为 15 字符，检测需用 `pgrep -f` 完整路径）。
+- **验证**：`pkcheck --action-id org.freedesktop.udisks2.filesystem-mount --process $(pgrep -x dolphin)` 返回 0；以 ygf 执行 `udisksctl mount -b /dev/sdg1` 成功挂载 `/media/ygf/ygf`（exfat，uid/gid=1000）；重启 Dolphin 并打开 U 盘目录截图确认 7 个文件夹、19 个文件正常显示，无报错。认证代理日志为 `Listener online` / `Authentication agent result: true`。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
