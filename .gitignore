@@ -53,3 +53,4 @@ docs/device-info/*.gz
 !ubuntu/images/boot_stable_21.img
 !ubuntu/images/boot_usbhost_27.img
 !ubuntu/images/ubuntu-muyu-rootfs.tar.gz
+!dualboot/muyu-linux-tile/MuyuSwitchTile.apk
