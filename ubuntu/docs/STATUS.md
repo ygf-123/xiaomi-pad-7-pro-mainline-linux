@@ -350,6 +350,18 @@
   - `usr/local/sbin/muyu-start-polkit-agent.sh`：把 polkit 认证代理放进活跃会话 cgroup，避免 `User of caller and user of subject differs` 导致 UDisks2 授权失败。
 - **验证**：`pointerAccelerationProfileFlat=b true`、`pointerAccelerationProfileAdaptive=b false`；`devicesSysNames` 恢复 12 个设备；`State=active` 会话与 polkit 认证代理注册成功；指针速度 0.28、10 项手势单元测试全通过；桌面、设置界面与图标截图确认。
 
+### 2.36 触控板指针跳位 + 点「重启」卡死两分钟（2026-12-31）
+
+- **现象**：用户反馈物理键盘触控板「要跳位」，想点开始菜单「重启」试试，结果桌面卡住、也没有重启。
+- **卡死根因**：Kickoff 的重启/关机/注销按钮调用 `org.kde.LogoutPrompt`，该名字由 D-Bus 激活 `ksmserver-logout-greeter`；本会话不是标准 Plasma 会话，greeter 起来后既拿不到 bus name 也不退出，D-Bus 激活等满 120 s 超时（`Failed to activate service 'org.kde.LogoutPrompt': timed out`），期间 plasmashell 被同步调用阻塞，表现为整机卡死。日志 `Activating service name='org.kde.LogoutPrompt' requested by ... plasmashell` 与 120 s 周期完全对应。
+- **没重启根因**：`org.kde.Shutdown` 的自定义实现 `muyu-kde-power-service.py` 调 `org.freedesktop.login1.Manager.Reboot()` 时没带 `(b)` 参数，抛 `TypeError('More items found in D-Bus signature than in Python arguments')`（`/tmp/muyu-kde-power-service.log` 15:39:37），动作被吞掉。真实 systemd-logind 的 `Reboot`/`PowerOff` 签名是 `(b)`，`CanReboot=yes` 无需 polkit 质询。
+- **修复**：
+  - `usr/local/sbin/muyu-kde-power-service.py` 改为同时持有 `org.kde.Shutdown` 与 `org.kde.LogoutPrompt` 两个名字，实现 `/LogoutPrompt` 的 `promptLogout`/`promptShutDown`/`promptReboot`（锁屏 / PowerOff / Reboot），`system_call` 统一传 `dbus.Boolean(False)`；`promptLogout` 优先 `org.kde.screensaver`，回退 `loginctl lock-session`。BusName/服务对象保持强引用，避免被 GC 后立即释放名字。
+  - `usr/share/dbus-1/services/org.kde.LogoutPrompt.service` 与 `org.kde.Shutdown.service` 都指向该 helper（纳入 rootfs，刷机不回退）；两个名字常驻，点击时不再需要 D-Bus 激活，自然不再有 120 s 等待。
+- **跳位根因**：`TouchpadState.last_pointer` 只在上一次移动/按压时更新，抬手后 `clear_slots()` 没重置；新手指落在触控板另一处时，第一帧 `dx = 新质心 − 旧质心` 直接乘速度输出（上限 ±160 px），指针瞬间跳位。另外只有 TRACKING_ID、尚未上报坐标的 slot 会被算进质心（拉到 0,0），以及超过阈值前不更新基线导致的「补跳」。
+- **跳位修复**：`n_fingers()`/`centroid()` 只统计已同时拿到 X/Y 的 slot；每次新接触和抬手都重置 `last_pointer`/`last_centroid`/`ptr_acc`，新接触首帧只建基线不输出；`move_pointer(allow_emit=...)` 每帧更新基线但仅在超过轻点阈值后输出，且丢弃单帧 >400 ABS 单位（约 12 mm）的异常位移；swipe 模式下手指数量变化造成的质心突跳同样丢弃。`pointer_speed=0.28`、flat 加速曲线不变。
+- **验证**：原有 10 项手势单元测试全通过；新增 7 项跳位回归测试（异地新接触、未定位 slot、异常大帧、手指数量变化等）全通过；`muyu-touchpad.service` 重启后重新 grab `event6` 且 `KWin pointer accel profile -> flat (event12)`；`org.kde.LogoutPrompt`/`org.kde.Shutdown` 均由 helper 持有并可用 `busctl introspect` 看到全部方法；桌面截图正常、`systemctl --failed` 为 0。重启动作未实机触发（避免打断用户），但 `CanReboot=yes` 且 `(b)` 参数调用形式已验证。
+
 ## 3. 当前尚未完成 / 已知问题
 
 | 项目 | 状态 | 说明 |
@@ -366,7 +378,7 @@
 | 首次开机时间/时钟 | ✅ 已修复 | `/usr/local/bin/muyu-timesync`（挂入 `muyu-init`）开机先从 `/var/lib/muyu-time` 恢复时间戳再用 HTTP Date 校准，多次内核重启后北京时间正确，Chrome 证书报错/`q.qq.com` 白屏随之恢复 |
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
 | USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
-| 物理键盘触控板手势 | ✅ 已完成（待实机手感复核） | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；桌面「触控板设置」与系统设置菜单均可打开，见 §2.34 |
+| 物理键盘触控板手势 | ✅ 已完成 | `muyu-touchpad.service` 接管触控板，单击/双击/多指点击/滚动/三指四指滑动全部可自定义；指针跳位与点「重启」卡死已修复，见 §2.34 / §2.36。桌面「触控板设置」与系统设置菜单均可打开 |
 
 ## 4. 安全与边界（给接手者的红线）
 

@@ -328,10 +328,14 @@ class TouchpadState:
             log("config reloaded")
 
     def n_fingers(self):
-        return sum(1 for s in self.slots.values() if s["id"] >= 0)
+        # Slots whose position has not been reported yet must not count: an
+        # unpositioned slot would drag the centroid to (0,0) for one frame.
+        return sum(1 for s in self.slots.values()
+                   if s["id"] >= 0 and s["ox"] is not None and s["oy"] is not None)
 
     def centroid(self):
-        pts = [(s["x"], s["y"]) for s in self.slots.values() if s["id"] >= 0]
+        pts = [(s["x"], s["y"]) for s in self.slots.values()
+               if s["id"] >= 0 and s["ox"] is not None and s["oy"] is not None]
         if not pts:
             return 0.0, 0.0
         return (sum(p[0] for p in pts) / len(pts),
@@ -424,6 +428,11 @@ class TouchpadState:
             self.active = False
             self.mode = "idle"
             self.gesture_max_dist = 0.0
+            # A new contact may start anywhere on the pad; never carry the
+            # previous contact's coordinates into the next gesture.
+            self.last_pointer = (0.0, 0.0)
+            self.last_centroid = (0.0, 0.0)
+            self.ptr_acc = [0.0, 0.0]
             self.clear_slots()
             return
 
@@ -437,15 +446,21 @@ class TouchpadState:
             self.swipe_dx = self.swipe_dy = 0.0
             self.long_press_done = False
             self.swipe_acc = [0.0, 0.0]
+            # Establish a fresh pointer baseline at the current finger
+            # position; otherwise the first frame emits a huge REL delta
+            # (the "pointer jumps" symptom).
+            self.last_pointer = self.centroid()
+            self.last_centroid = self.last_pointer
+            self.ptr_acc = [0.0, 0.0]
             return
 
         self.max_n = max(self.max_n, n)
 
         if self.mode == "touch":
             if n == 1:
-                # Single-finger pointer motion
-                if max_dist > tap_lim * 0.6:
-                    self.move_pointer()
+                # Keep the baseline current on every frame, but only emit
+                # motion once we are past the tap threshold (no catch-up jump).
+                self.move_pointer(allow_emit=(max_dist > tap_lim * 0.6))
                 # Long press detection
                 if (not self.long_press_done and
                         now - self.start_time >= num(c, "long_press_ms", 550, 150, 2000) / 1000.0 and
@@ -471,6 +486,11 @@ class TouchpadState:
             dx = cx - self.last_centroid[0]
             dy = cy - self.last_centroid[1]
             self.last_centroid = (cx, cy)
+            # A finger being added/removed shifts the centroid abruptly; do not
+            # turn that into a scroll or swipe burst.
+            if abs(dx) > 400 or abs(dy) > 400:
+                self.swipe_acc = [0.0, 0.0]
+                return
             fingers = min(4, max(2, self.swipe_n))
             mode = c.get("two_finger_swipe", "scroll") if fingers == 2 else "direction"
             if fingers == 2 and mode == "scroll":
@@ -492,13 +512,21 @@ class TouchpadState:
             return "right" if dx > 0 else "left"
         return "down" if dy > 0 else "up"
 
-    def move_pointer(self):
+    def move_pointer(self, allow_emit=True):
         cx, cy = self.centroid()
         dx, dy = cx - self.last_pointer[0], cy - self.last_pointer[1]
         self.last_pointer = (cx, cy)
+        # Guard against corrupt frames / slot reuse / missed finger lift:
+        # >400 ABS units (~12 mm) in one frame is not a real finger motion.
+        if abs(dx) > 400 or abs(dy) > 400:
+            self.ptr_acc = [0.0, 0.0]
+            return
         # Calibrated to physical size: touchpad 3047u/33u/mm x 2031u/37u/mm
         # (92.3 x 54.9 mm), screen 1333x890 logical px on ~236.6 x 157.9 mm
         # (5.635 px/mm). 0.1708 px/unit = 1:1 physical; 0.28 ~= 1.64x, linear.
+        if not allow_emit:
+            self.ptr_acc = [0.0, 0.0]
+            return
         speed = num(self.conf, "pointer_speed", 0.28, 0.05, 3.0)
         self.ptr_acc[0] += dx * speed
         self.ptr_acc[1] += dy * speed * 0.9  # 33 vs 37 units/mm aspect correction
