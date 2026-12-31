@@ -288,8 +288,21 @@
 
 - **现象**：`dd` 刷入 `boot_host1.img` 到 boot_b（sde39）并重启后，设备启动循环数次后自动回退到 Slot A HyperOS（疑似 bootloader/ab 层的启动失败兜底）。
 - **恢复**：用户进 fastboot（关机 → 按住音量减 → 插 USB），`fastboot flash boot_b boot_stable_21.img` + `set_active b` + `reboot`；恢复后回读校验 boot_b 前 62205952 字节 sha256 与 `boot_stable_21.img` 一致（`99e0446b…`），Ubuntu 正常启动，全部服务（pen-charger-lite / kbd-watchdog / kbd-auth / focus-pen-ble / fcitx5）正常拉起。
-- **事故原因（推断）**：DTB 原位替换虽保持大小一致，但 `dr_mode="otg"` + `usb-role-switch` 使启动早期 dwc3 行为改变（或 bootloader 校验/兼容性问题），导致内核无法启动。教训：**不要直接把改过 DTB 的 boot 镜像刷进分区**，先 `fastboot boot <img>` 内存引导验证（不落盘，失败重启即回原镜像），确认能进系统后再考虑刷写。
-- **仓库处理**：`boot_host1.img` 已从仓库移除（本地保留 `tmp/boot_host1.img.BOOTLOOP-DO-NOT-FLASH` 供分析），`.gitignore` 收回例外；USB 主机方案后续用 `fastboot boot` 验证后再定。
+- **事故原因（已查明，见 §2.30）**：本内核把 DTB 内嵌在内核 Image 数据段（`__muyu_dtb_start`），上一节把体积变大 69 字节的 DTB 原位写入，导致其后所有内核数据错位，内核必崩。教训仍然有效：**改过内核/DTB 的 boot 镜像先 `fastboot boot <img>` 内存引导验证，确认能进系统后再刷写**（本机 `fastboot boot` 确实运行新镜像，已多次验证）。
+- **仓库处理**：`boot_host1.img` 已从仓库移除（本地保留 `tmp/boot_host1.img.BOOTLOOP-DO-NOT-FLASH` 供分析），`.gitignore` 收回例外；USB 主机方案最终实现见 §2.30。
+
+### 2.30 USB Type-C 主机模式（U 盘识别）完成（2026-12-31）
+
+- **结论**：`ubuntu/images/boot_usbhost_27.img`（sha256 前 16 位 `33b0e69fec615b88`，内核 `#27`）已刷入 boot_b 并实测：插入 U 盘约 1s 内自动切主机并枚举（`xhci-hcd` + `usb-storage`），exFAT 分区可挂载读取（约 17 MB/s）；拔掉 U 盘插回电脑线后自动回到设备模式，USB 网络 gadget 自动重新绑定（`172.16.42.1` 不变），整圈约 20s。
+- **根因链（三层，缺一不可）**：
+  1. 设备树 `usb@a600000` 写死 `dr_mode="peripheral"`，且没有把 dwc3 的角色切换接到 Type-C 连接器 → 改 `dr_mode="otg"` + `usb-role-switch` + `role-switch-default-mode="peripheral"`，并在 `pmic-glink/connector@0` 与 USB 节点之间增加 OF graph `port@0`/`port` 互连（内核补丁 `0045`）。接上以后 `typec` 驱动在检测到对端为设备时自动把角色切到 host。
+  2. 仅改设备树无效：内核配置 `CONFIG_USB_DWC3_GADGET=y`（无 HOST/DUAL_ROLE）时 `dwc3_get_dr_mode()` 直接强制 peripheral（日志 `Configuration mismatch. dr_mode forced to gadget`），`usb-role-switch` 判定永远走不到 → `kernel/muyu_slim.config` 改为 `CONFIG_USB_DWC3_DUAL_ROLE=y`。硬件本身支持双角色（`GHWPARAMS0` 模式位 = DRD）。
+  3. 瘦身内核没有 exFAT（`CONFIG_EXFAT_FS` 未开），U 盘主分区挂不上 → 内置 `CONFIG_EXFAT_FS=y`。NTFS 走用户态 `ntfs-3g`。
+- **内核内嵌 DTB 的要点（本平台特有，补丁 0005/0040）**：内核用 `setup.c` 里 `.incbin` 嵌入的 DTB 作为基础构造实时 DT，只从引导程序 FDT 继承内存表；**镜像末尾那份 DTB 内核不读**。构建系统不跟踪 `.incbin` 依赖——只改 DTS 后必须 `touch arch/arm64/kernel/setup.c` 再编译，否则内核里仍是旧 DTB。
+- **验证方式**：全程先用 `fastboot boot <img>` 内存引导验证（不落盘），通过后才 `fastboot flash boot_b`；写入后回读 boot_b 前 62336811 字节 sha256 与镜像一致。kexec 在本平台不可用（加载成功但 `kexec -e` 后直接复位回普通启动）。
+- **工具坑**：平板上的 `dtc 1.7.0` 反编译时会把 `vreg_l15b_3p3` 的 `regulator-min-microvolt = <0x00324b00>` 输出成字符串 `"\02K"`，回编译即损坏（曾导致一次黑屏）；如需反编译改 DTB，务必先修正该行并做“反编译→编译”字节级往返校验。
+- **产物**：`kernel/patches/0045-*.patch`、`kernel/muyu_slim.config`（DWC3 DUAL_ROLE + EXFAT）、`ubuntu/images/boot_usbhost_27.img`；平板上源码树 `/root/kernel-build/linux-7.4` 已含同样改动，备份在 `/root/kernel-build/*.bak-usbhost` 与 `/root/kernel-build/usbhost/`。
+- **未做**：拔出 U 盘时若仍在读写，依赖用户安全弹出；桌面自动挂载弹窗未专门验证（udisks2 可正常挂载）。
 
 ## 3. 当前尚未完成 / 已知问题
 
@@ -306,6 +319,7 @@
 | `kscreen-doctor` 稳定性 | ⚠️ | 曾在 ygf 会话下出现 `malloc_consolidate()` 崩溃/需 `QT_QPA_PLATFORM=wayland`；设置里改缩放前先备份配置 |
 | 首次开机时间/时钟 | ✅ 已修复 | `/usr/local/bin/muyu-timesync`（挂入 `muyu-init`）开机先从 `/var/lib/muyu-time` 恢复时间戳再用 HTTP Date 校准，多次内核重启后北京时间正确，Chrome 证书报错/`q.qq.com` 白屏随之恢复 |
 | 长时间稳定性 | ⚠️ | 仅短时验证，未做高负载/频繁休眠压力测试 |
+| USB Type-C 主机模式（U 盘） | ✅ 已完成 | `boot_usbhost_27.img` 已刷入 boot_b：插 U 盘自动切主机并供电、exFAT 可读，插回电脑线自动恢复 USB 网络；内核补丁 0045 + 配置 DWC3 DUAL_ROLE + EXFAT，见 §2.30。回退镜像 `boot_stable_21.img`（无主机模式） |
 
 ## 4. 安全与边界（给接手者的红线）
 

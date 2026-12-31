@@ -1,0 +1,54 @@
+From: ygf-123 <noreply@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:00:00 +0800
+Subject: [PATCH 45/45] arm64: dts: qcom: sm8635-xiaomi-muyu: USB dual-role, wire
+ role switch to the Type-C connector
+
+Switch the DWC3 controller from peripheral-only to OTG and bind its role
+switch to the pmic-glink Type-C connector through the OF graph, so that
+plugging a USB accessory (flash drive, hub...) switches the port to host
+and sources VBUS, while the default stays peripheral so the USB network
+gadget keeps working when a PC is attached.
+
+Needs CONFIG_USB_DWC3_DUAL_ROLE instead of CONFIG_USB_DWC3_GADGET:
+with only GADGET enabled dwc3_get_dr_mode() forces peripheral mode
+regardless of the DT, so the role switch is never registered.
+
+---
+--- a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
++++ b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+@@ -951,6 +951,12 @@
+ 				#address-cells = <1>;
+ 				#size-cells = <0>;
+ 
++				port@0 {
++					reg = <0>;
++					pmic_glink_hs_in: endpoint {
++						remote-endpoint = <&usb_1_hs_out>;
++					};
++				};
+ 				port@1 {
+ 					reg = <1>;
+ 
+@@ -2124,7 +2130,9 @@
+ 			power-domains = <&gcc USB30_PRIM_GDSC>;
+ 			required-opps = <&rpmhpd_opp_nom>;
+ 			iommus = <&apps_smmu 0x40 0>;
+-			dr_mode = "peripheral";
++			dr_mode = "otg";
++			usb-role-switch;
++			role-switch-default-mode = "peripheral";
+ 			maximum-speed = "high-speed";
+ 			qcom,select-utmi-as-pipe-clk;
+ 			snps,hird-threshold = /bits/ 8 <0x0>;
+@@ -2140,6 +2148,11 @@
+ 			tx-fifo-resize;
+ 			dma-coherent;
+ 			status = "okay";
++			port {
++				usb_1_hs_out: endpoint {
++					remote-endpoint = <&pmic_glink_hs_in>;
++				};
++			};
+ 		};
+ 
+ 		tlmm: pinctrl@f100000 {
